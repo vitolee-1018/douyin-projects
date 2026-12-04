@@ -21,11 +21,11 @@ export class CardDataService {
         data: JSON.stringify(payload),
       };
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : '获取卡片数据失败';
-      console.error('[CardData] build failed:', error);
+      const errName = error instanceof Error ? error.name : 'UnknownError';
+      console.error('[CardData] build failed:', errName);
       return {
         success: false,
-        data: JSON.stringify({ error: message }),
+        data: JSON.stringify({ error: '获取卡片数据失败' }),
       };
     }
   }

@@ -1,21 +1,49 @@
 /**
- * 《30秒口红色感挑战》服务端核心业务与排行榜/PK战书/全网翻车率存储服务
+ * 《30秒口红色感挑战》服务端核心业务与排行榜/全网翻车率存储服务
  * - 复用同源纯 TS 引擎 buildDailyCardWarmupPack 生成卡面全态 CardData
- * - 维护全服日榜/总榜、真人异步 PK 战书与 60 支口红翻车率统计
- * - 内存态保证 0 依赖秒级可用；若后续在沙箱确认开通 MySQL/云数据库，可无缝切换底层 repository
+ * - 维护有界内存全服日榜/总榜（最近 7 天日榜 + 单桶 Top 500）与 60 支合法色号翻车率统计
+ * - 强校验入参：服务端强制 dateKey、60 支白名单校验、理论分数上限与安全昵称生成
  */
 import { Injectable } from '@nestjs/common';
 import {
+  LIPSTICK_SHADES,
   buildDailyCardWarmupPack,
-  decodePkCode,
   getBeijingDateKey,
+  getRankTier,
   getShadeNameOrFallback,
   type GameMode,
-  type MistakeItem,
   type ShadeFailStatInput,
   type ShadeFamilyKey,
 } from './core';
 import type { CardData, WarmupCardStep } from '../card-data/card-data.types';
+
+const VALID_SHADE_IDS = new Set<string>(LIPSTICK_SHADES.map((s) => s.id));
+const MAX_BOARD_PLAYERS = 500;
+const MAX_DAILY_BUCKETS = 7;
+const MIN_FAIL_STAT_SAMPLES = 20;
+const MAX_REALISTIC_SCORE = 60000;
+const MAX_REALISTIC_COUNT = 120;
+
+const SAFE_NICKNAME_PREFIXES = [
+  '丝绒鉴色官',
+  '玫瑰试色师',
+  '浆果辨色官',
+  '奶茶色感师',
+  '珊瑚鉴色官',
+  '番茄试色官',
+  '高定色感官',
+  '潘通鉴色师',
+];
+
+function buildSafeNickname(playerId: string): string {
+  let hash = 0;
+  for (let i = 0; i < playerId.length; i += 1) {
+    hash = (hash * 31 + playerId.charCodeAt(i)) >>> 0;
+  }
+  const prefix = SAFE_NICKNAME_PREFIXES[hash % SAFE_NICKNAME_PREFIXES.length];
+  const suffix = String((hash % 900) + 100);
+  return `${prefix}#${suffix}`;
+}
 
 export interface ScoreRecord {
   playerId: string;
@@ -29,19 +57,6 @@ export interface ScoreRecord {
   updatedAt: number;
 }
 
-export interface PkChallengeRecord {
-  pkCode: string;
-  seed: number;
-  creatorId: string;
-  creatorNickname: string;
-  creatorScore: number;
-  creatorTierName: string;
-  creatorMistakes: MistakeItem[];
-  playCount: number;
-  beatCount: number;
-  createdAt: number;
-}
-
 interface ShadeStatAccumulator {
   totalAttempts: number;
   wrongCount: number;
@@ -49,30 +64,20 @@ interface ShadeStatAccumulator {
 }
 
 export interface SubmitRunInput {
-  playerId: string;
-  nickname?: string;
-  mode: GameMode;
-  family: ShadeFamilyKey;
-  dateKey?: string;
-  seed: number;
-  score: number;
-  maxCombo: number;
-  correctCount: number;
-  tierLevel: number;
-  tierName: string;
-  pkCode?: string;
-  targetPkCode?: string;
-  mistakes?: MistakeItem[];
+  playerId?: string;
+  mode?: GameMode;
+  family?: ShadeFamilyKey;
+  score?: number;
+  maxCombo?: number;
+  correctCount?: number;
   shadeEvents?: Array<{ shadeId: string; correct: boolean; confusedShadeId?: string }>;
 }
 
 @Injectable()
 export class ColorChallengeService {
-  // 按 "boardKey::dateKey" 存储各玩家最高分记录
+  // 按 "boardKey::dateKey" 存储各玩家最高分记录（有界：最多 7 天日榜 + 1 总榜，单桶 Top 500）
   private readonly boards = new Map<string, Map<string, ScoreRecord>>();
-  // 按 6 位 pkCode 存储真人异步 PK 战书
-  private readonly pkStore = new Map<string, PkChallengeRecord>();
-  // 60 支口红全网作答与翻车率统计
+  // 60 支合法口红全网作答与翻车率统计（白名单锁定最多 60 项）
   private readonly shadeStats = new Map<string, ShadeStatAccumulator>();
 
   constructor() {
@@ -82,12 +87,12 @@ export class ColorChallengeService {
   /** 预置热门色号初始参考基线（防止零数据冷启动），真实对局上报后实时累加演化 */
   private seedInitialStats(): void {
     const baselines: Array<[string, number, number, string]> = [
-      ['101', 120, 74, '103'], // 烂番茄红 vs 赤茶橘棕
-      ['103', 110, 82, '104'], // 赤茶橘棕 vs 焦糖枫叶
-      ['301', 140, 102, '302'], // 干枯玫瑰 vs 烟熏豆沙
-      ['401', 96, 65, '402'], // 乌龙奶茶 vs 烤奶肉桂
-      ['501', 88, 59, '502'], // 冰透浆果 vs 甜酷梅子
-      ['201', 104, 58, '202'], // 蓝调正红 vs 复古丝绒红
+      ['101', 120, 74, '103'],
+      ['103', 110, 82, '104'],
+      ['301', 140, 102, '302'],
+      ['401', 96, 65, '402'],
+      ['501', 88, 59, '502'],
+      ['201', 104, 58, '202'],
     ];
     for (const [shadeId, total, wrong, confusedId] of baselines) {
       const acc: ShadeStatAccumulator = {
@@ -99,10 +104,20 @@ export class ColorChallengeService {
     }
   }
 
+  private pruneDailyBuckets(): void {
+    const dailyKeys = Array.from(this.boards.keys())
+      .filter((k) => k.startsWith('daily::'))
+      .sort();
+    while (dailyKeys.length > MAX_DAILY_BUCKETS) {
+      const oldest = dailyKeys.shift();
+      if (oldest) this.boards.delete(oldest);
+    }
+  }
+
   private getFailStatsMap(): Record<string, ShadeFailStatInput> {
     const out: Record<string, ShadeFailStatInput> = {};
     for (const [shadeId, acc] of this.shadeStats.entries()) {
-      if (acc.totalAttempts <= 0) continue;
+      if (acc.totalAttempts < MIN_FAIL_STAT_SAMPLES) continue;
       const failRatePct = Math.round((acc.wrongCount / acc.totalAttempts) * 100);
       let topConfusedId = '';
       let topConfusedCnt = -1;
@@ -207,22 +222,33 @@ export class ColorChallengeService {
     };
   }
 
-  /** 提交完整 30s 局战绩（写读分离：更新日榜/总榜、创建或更新 PK 战书、累计口红翻车率） */
-  submitRun(input: SubmitRunInput): {
+  /** 提交完整 30s 局战绩（强校验 + 有界内存 + 服务端生成安全昵称与日期） */
+  submitRun(
+    rawInput: SubmitRunInput | undefined,
+    openId?: string,
+  ): {
     ok: boolean;
     myRank: number | null;
     totalPlayers: number;
     topFailShades: ReturnType<ColorChallengeService['getTopFailShades']>;
   } {
-    const dateKey = input.dateKey || getBeijingDateKey();
-    const playerId = String(input.playerId || 'anon').slice(0, 64);
-    const nickname = String(input.nickname || '神秘色感官').trim().slice(0, 20) || '神秘色感官';
-    const score = Math.max(0, Math.min(999999, Math.round(Number(input.score) || 0)));
+    if (!rawInput || typeof rawInput !== 'object') {
+      return { ok: false, myRank: null, totalPlayers: 0, topFailShades: this.getTopFailShades(3) };
+    }
 
-    // 1. 更新全网口红翻车率统计
-    if (Array.isArray(input.shadeEvents)) {
-      for (const ev of input.shadeEvents.slice(0, 80)) {
-        if (!ev?.shadeId) continue;
+    const dateKey = getBeijingDateKey();
+    const rawId = openId || rawInput.playerId || 'anon';
+    const playerId = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'anon';
+    const nickname = buildSafeNickname(playerId);
+    const score = Math.max(0, Math.min(MAX_REALISTIC_SCORE, Math.round(Number(rawInput.score) || 0)));
+    const maxCombo = Math.max(0, Math.min(MAX_REALISTIC_COUNT, Math.round(Number(rawInput.maxCombo) || 0)));
+    const correctCount = Math.max(0, Math.min(MAX_REALISTIC_COUNT, Math.round(Number(rawInput.correctCount) || 0)));
+    const tierLevel = getRankTier(score).level;
+
+    // 1. 仅统计 60 支合法色号白名单内的翻车事件（防无限 Key OOM 与假色号污染）
+    if (Array.isArray(rawInput.shadeEvents)) {
+      for (const ev of rawInput.shadeEvents.slice(0, 80)) {
+        if (!ev || typeof ev.shadeId !== 'string' || !VALID_SHADE_IDS.has(ev.shadeId)) continue;
         let acc = this.shadeStats.get(ev.shadeId);
         if (!acc) {
           acc = { totalAttempts: 0, wrongCount: 0, confusedMap: new Map() };
@@ -231,24 +257,26 @@ export class ColorChallengeService {
         acc.totalAttempts += 1;
         if (!ev.correct) {
           acc.wrongCount += 1;
-          if (ev.confusedShadeId) {
+          if (typeof ev.confusedShadeId === 'string' && VALID_SHADE_IDS.has(ev.confusedShadeId)) {
             acc.confusedMap.set(ev.confusedShadeId, (acc.confusedMap.get(ev.confusedShadeId) || 0) + 1);
           }
         }
       }
     }
 
-    // 2. 更新全服排行榜（仅全色系计入日榜/总榜）
+    // 2. 更新全服排行榜（仅全色系有效成绩入榜，单桶保留 Top 500）
     let myRank: number | null = null;
     let totalPlayers = 0;
-    if (input.family === 'all' && score > 0) {
-      const boardKey = input.mode === 'daily' ? 'daily' : 'all';
+    if (rawInput.family === 'all' && score > 0 && correctCount > 0) {
+      const boardKey = rawInput.mode === 'daily' ? 'daily' : 'all';
       const bucketKey = boardKey === 'daily' ? `${boardKey}::${dateKey}` : `${boardKey}::global`;
       let bucket = this.boards.get(bucketKey);
       if (!bucket) {
         bucket = new Map();
         this.boards.set(bucketKey, bucket);
+        if (boardKey === 'daily') this.pruneDailyBuckets();
       }
+
       const prev = bucket.get(playerId);
       if (!prev || score > prev.score) {
         bucket.set(playerId, {
@@ -257,50 +285,23 @@ export class ColorChallengeService {
           boardKey,
           dateKey,
           score,
-          maxCombo: Math.max(0, Math.round(Number(input.maxCombo) || 0)),
-          correctCount: Math.max(0, Math.round(Number(input.correctCount) || 0)),
-          tierLevel: Math.max(1, Math.min(9, Math.round(Number(input.tierLevel) || 1))),
+          maxCombo,
+          correctCount,
+          tierLevel,
           updatedAt: Date.now(),
         });
       }
 
       const sorted = Array.from(bucket.values()).sort((a, b) => b.score - a.score || a.updatedAt - b.updatedAt);
-      totalPlayers = sorted.length;
+      if (sorted.length > MAX_BOARD_PLAYERS) {
+        const trimmed = sorted.slice(0, MAX_BOARD_PLAYERS);
+        bucket.clear();
+        for (const rec of trimmed) bucket.set(rec.playerId, rec);
+      }
+
+      totalPlayers = bucket.size;
       const idx = sorted.findIndex((r) => r.playerId === playerId);
-      myRank = idx >= 0 ? idx + 1 : null;
-    }
-
-    // 3. 保存本局生成的 6 位 PK 战书（供好友分享后拉取发起人真实战绩与错题）
-    if (input.family === 'all' && input.pkCode && decodePkCode(input.pkCode)) {
-      const code = input.pkCode.toUpperCase();
-      if (!this.pkStore.has(code)) {
-        // 控制内存上限 2000 条，淘汰最早记录
-        if (this.pkStore.size >= 2000) {
-          const oldestKey = this.pkStore.keys().next().value;
-          if (oldestKey) this.pkStore.delete(oldestKey);
-        }
-        this.pkStore.set(code, {
-          pkCode: code,
-          seed: input.seed,
-          creatorId: playerId,
-          creatorNickname: nickname,
-          creatorScore: score,
-          creatorTierName: input.tierName || '口红试色进阶生',
-          creatorMistakes: Array.isArray(input.mistakes) ? input.mistakes.slice(0, 3) : [],
-          playCount: 0,
-          beatCount: 0,
-          createdAt: Date.now(),
-        });
-      }
-    }
-
-    // 4. 若本局为应战 PK，累计对方战书挑战次数与胜负
-    if (input.targetPkCode) {
-      const target = this.pkStore.get(input.targetPkCode.toUpperCase());
-      if (target) {
-        target.playCount += 1;
-        if (score > target.creatorScore) target.beatCount += 1;
-      }
+      myRank = idx >= 0 && idx < MAX_BOARD_PLAYERS ? idx + 1 : null;
     }
 
     return {
@@ -311,9 +312,9 @@ export class ColorChallengeService {
     };
   }
 
-  getLeaderboard(boardKey: string, dateKey: string, playerId: string) {
+  getLeaderboard(boardKey: string, playerId: string) {
     const normalizedBoard = boardKey === 'daily' ? 'daily' : 'all';
-    const dKey = dateKey || getBeijingDateKey();
+    const dKey = getBeijingDateKey();
     const bucketKey = normalizedBoard === 'daily' ? `${normalizedBoard}::${dKey}` : `${normalizedBoard}::global`;
     const bucket = this.boards.get(bucketKey);
     if (!bucket || bucket.size === 0) {
@@ -329,7 +330,8 @@ export class ColorChallengeService {
     }
 
     const sorted = Array.from(bucket.values()).sort((a, b) => b.score - a.score || a.updatedAt - b.updatedAt);
-    const myIdx = playerId ? sorted.findIndex((r) => r.playerId === playerId) : -1;
+    const safePlayerId = String(playerId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    const myIdx = safePlayerId ? sorted.findIndex((r) => r.playerId === safePlayerId) : -1;
 
     return {
       ok: true,
@@ -346,39 +348,6 @@ export class ColorChallengeService {
       myRank: myIdx >= 0 ? myIdx + 1 : null,
       totalPlayers: sorted.length,
       storageMode: 'memory',
-    };
-  }
-
-  getPkChallenge(rawCode: string) {
-    const decoded = decodePkCode(rawCode);
-    if (!decoded) {
-      return { ok: false, message: '无效挑战码' };
-    }
-    const stored = this.pkStore.get(decoded.code);
-    if (stored) {
-      return {
-        ok: true,
-        pkCode: stored.pkCode,
-        seed: stored.seed,
-        creatorNickname: stored.creatorNickname,
-        creatorScore: stored.creatorScore,
-        creatorTierName: stored.creatorTierName,
-        creatorMistakes: stored.creatorMistakes,
-        playCount: stored.playCount,
-        beatCount: stored.beatCount,
-      };
-    }
-    // 兜底：即使服务端未存该码（例如离线生成），仍凭确定性算法返回合法种子与目标分
-    return {
-      ok: true,
-      pkCode: decoded.code,
-      seed: decoded.seed,
-      creatorNickname: '神秘挑战者',
-      creatorScore: decoded.challengerScore,
-      creatorTierName: '色感挑战者',
-      creatorMistakes: [],
-      playCount: 0,
-      beatCount: 0,
     };
   }
 }

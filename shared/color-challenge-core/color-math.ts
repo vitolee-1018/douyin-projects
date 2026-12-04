@@ -7,7 +7,6 @@ import type {
   GameQuestion,
   LabColor,
   LipstickOption,
-  PkCodeDecoded,
   QuestionA,
   QuestionB,
   RgbColor,
@@ -71,59 +70,7 @@ export function randomSeed18(): number {
 }
 
 // =========================================================
-// 2. 30-bit 6 位 Crockford Base32 挑战码编解码
-// =========================================================
-const BASE32_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-
-function computeChecksum2(seed18: number, score10: number): number {
-  return (seed18 ^ (seed18 >>> 6) ^ (seed18 >>> 12) ^ score10 ^ (score10 >>> 4) ^ 2) & 3;
-}
-
-export function encodePkCode(seed: number, score: number): string {
-  let seed18 = (seed >>> 0) & 262143;
-  if (seed18 === 0) seed18 = 1;
-  const score10 = Math.max(0, Math.min(1023, Math.round((Number(score) || 0) / 50)));
-  const chk2 = computeChecksum2(seed18, score10);
-  let packed = ((seed18 << 12) | (score10 << 2) | chk2) >>> 0;
-  const chars = new Array<string>(6);
-  for (let i = 5; i >= 0; i -= 1) {
-    chars[i] = BASE32_ALPHABET.charAt(packed & 31);
-    packed = packed >>> 5;
-  }
-  return chars.join('');
-}
-
-export function decodePkCode(rawCode: string): PkCodeDecoded | null {
-  if (typeof rawCode !== 'string') return null;
-  const cleaned = rawCode.trim().toUpperCase().replace(/[\s-]/g, '');
-  if (cleaned.length !== 6) return null;
-  let normalized = '';
-  for (let i = 0; i < 6; i += 1) {
-    let ch = cleaned.charAt(i);
-    if (ch === 'O') ch = '0';
-    else if (ch === 'I' || ch === 'L') ch = '1';
-    const idx = BASE32_ALPHABET.indexOf(ch);
-    if (idx === -1) return null;
-    normalized += ch;
-  }
-  let packed = 0;
-  for (let j = 0; j < 6; j += 1) {
-    packed = packed * 32 + BASE32_ALPHABET.indexOf(normalized.charAt(j));
-  }
-  const chk2 = packed & 3;
-  const score10 = (packed >>> 2) & 1023;
-  const seed18 = (packed >>> 12) & 262143;
-  if (seed18 === 0) return null;
-  if (computeChecksum2(seed18, score10) !== chk2) return null;
-  return {
-    code: normalized,
-    seed: seed18,
-    challengerScore: score10 * 50,
-  };
-}
-
-// =========================================================
-// 3. sRGB <-> CIE XYZ <-> CIELAB <-> CIEDE2000 颜色空间引擎
+// 2. sRGB <-> CIE XYZ <-> CIELAB <-> CIEDE2000 颜色空间引擎
 // =========================================================
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -503,7 +450,18 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       }
     }
 
-    const sisterLabels = ['暖橘调', '玫粉调', '深棕调', '浅奶调', '复古调'];
+    // 独立同色系美妆名称池（不与 60 支主库重名，严禁拼接 target.name 泄露正解）
+    const synthNamePool: Record<string, string[]> = {
+      tomato: ['炙烤柿红', '暖阳柿子', '糖渍红柚', '焦糖柿泥', '日落橘棕'],
+      crimson: ['丝绒酒红', '猩红天鹅', '绯红玫瑰', '暗夜红茶', '宫廷朱红'],
+      rose: ['雾感蔷薇', '烟粉玫瑰', '柔雾豆粉', '暮色玫瑰', '浅焙蔷薇'],
+      milktea: ['燕麦拿铁', '焦糖杏仁', '烘焙红茶', '肉桂暖棕', '浅焙奶咖'],
+      berry: ['醉酒桑葚', '暮色黑莓', '微醺葡萄', '冷萃浆果', '暗紫梅红'],
+      coral: ['蜜桃西柚', '日光珊瑚', '粉柚冰沙', '暖杏蜜桃', '落日珊瑚'],
+    };
+    const fallbackSynthNames = ['暖调红棕', '柔雾玫粉', '焦糖茶棕', '浅焙杏粉', '丝绒酒棕'];
+    const poolForFamily = synthNamePool[target.family] || fallbackSynthNames;
+    const usedNames = new Set<string>([target.name, ...chosen.map((c) => c.name)]);
     const sisterDirs: LabDirection[] = [
       { dL: 0.25, da: 0.4, db: 0.88 },
       { dL: 0.2, da: 0.72, db: -0.66 },
@@ -518,10 +476,15 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       if (synth) {
         const sLab = hexToLab(synth.hex);
         if (isDistinctEnough(sLab, synth.hex)) {
+          const pickedName =
+            poolForFamily.find((n) => !usedNames.has(n)) ||
+            fallbackSynthNames.find((n) => !usedNames.has(n)) ||
+            '柔雾姐妹色';
+          usedNames.add(pickedName);
           chosen.push({
             id: `${target.id}_s${sisterAttempt}`,
-            code: `${target.code}-${sisterAttempt + 1}`,
-            name: `${target.name}·${sisterLabels[sisterAttempt]}`,
+            code: '',
+            name: pickedName,
             hex: synth.hex,
             de: synth.realDe,
             isCorrect: false,
@@ -610,7 +573,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       lWeight = 0.14;
     } else {
       gridSize = 6;
-      targetDe = Math.max(3.5, 4.2 - 0.06 * (qNum - 30));
+      targetDe = Math.max(2.3, 3.0 - 0.05 * (qNum - 30));
       lWeight = 0.12;
     }
 
@@ -739,10 +702,10 @@ export function estimatePercentile(score: number): number {
 
 // 原版去术语化文案（app.js L40-52）
 export function getMatrixDifficultyLabel(realDe: number): string {
-  if (realDe >= 20) return '入门辨色';
-  if (realDe >= 13) return '进阶色差';
-  if (realDe >= 8) return '高难姐妹色';
-  if (realDe >= 5) return '地狱级微差';
+  if (realDe >= 13) return '入门辨色';
+  if (realDe >= 9) return '进阶色差';
+  if (realDe >= 6) return '高难姐妹色';
+  if (realDe >= 4) return '地狱级微差';
   return '神级眼力考验';
 }
 

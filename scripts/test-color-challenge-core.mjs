@@ -1,205 +1,187 @@
 #!/usr/bin/env node
 /**
- * 步骤 4 单元测试：将 shared/color-challenge-core 与源项目 color-math.js / shades-data.js 做 100% 数值交叉回归验证
+ * 《30秒口红色感挑战》核心数据引擎独立单元测试（零外部仓库依赖，可在任意 clone / CI 中运行）
+ * 运行方式：node --experimental-strip-types scripts/test-color-challenge-core.mjs
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { register } from 'node:module';
 import path from 'node:path';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
-// 允许 Node 22 直接加载无 .ts 后缀的相对导入（与 Taro/NestJS tsconfig 保持一致）
+// 允许 Node 原生 TS 剥离模式下解析无后缀的相对 TS 导入
 register(
-  'data:text/javascript,' +
-    encodeURIComponent(
-      `export async function resolve(spec, ctx, next) {
-        try { return await next(spec, ctx); }
-        catch (err) {
-          if (spec.startsWith('.') && !spec.endsWith('.ts') && ctx.parentURL) {
-            return next(spec + '.ts', ctx);
-          }
-          throw err;
-        }
-      }`,
-    ),
+  `data:text/javascript,${encodeURIComponent(`
+    export async function resolve(specifier, context, nextResolve) {
+      if (specifier.startsWith('./') || specifier.startsWith('../')) {
+        try {
+          return await nextResolve(specifier + '.ts', context);
+        } catch {}
+      }
+      return nextResolve(specifier, context);
+    }
+  `)}`,
 );
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..');
+
+const coreMod = await import('../shared/color-challenge-core/index.ts');
 const {
   LIPSTICK_SHADES,
-  RANK_TIERS,
   SHADE_FAMILIES,
+  RANK_TIERS,
   TIME_INIT,
+  TIME_MAX,
+  GAIN_BUDGET_MAX,
   getDailySeed,
-  encodePkCode,
-  decodePkCode,
+  hexToLab,
+  deltaE2000,
   createQuestionScheduler,
   applyCorrectTime,
   applyWrongTime,
   computeQuestionScore,
   estimatePercentile,
+  getMatrixDifficultyLabel,
   ColorChallengeEngine,
   createDefaultProfile,
   buildDailyCardWarmupPack,
-} = await import('../shared/color-challenge-core/index.ts');
+} = coreMod;
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const sourceAssetsDir = path.resolve(
-  __dirname,
-  '../../red-tool/rednote-tools/03-30s-color-challenge/dist/assets',
-);
-
-// 加载源项目黄金参考脚本到隔离 VM
-const sandbox = { window: {}, Math, Number, String, Array, Date, Object };
-sandbox.window = sandbox;
-vm.runInNewContext(fs.readFileSync(path.join(sourceAssetsDir, 'shades-data.js'), 'utf8'), sandbox);
-vm.runInNewContext(fs.readFileSync(path.join(sourceAssetsDir, 'color-math.js'), 'utf8'), sandbox);
-const RefData = sandbox.ColorChallenge.Data;
-const RefMath = sandbox.ColorChallenge.Math;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-// 1. 核对 60 支口红色号、7 色系、9 段位 100% 一致
-assert.equal(LIPSTICK_SHADES.length, 60);
-assert.deepEqual(
-  plain(LIPSTICK_SHADES.map((s) => ({ id: s.id, code: s.code, name: s.name, family: s.family, finish: s.finish, hex: s.hex }))),
-  plain(RefData.LIPSTICK_SHADES.map((s) => ({ id: s.id, code: s.code, name: s.name, family: s.family, finish: s.finish, hex: s.hex }))),
-);
-assert.equal(SHADE_FAMILIES.length, RefData.SHADE_FAMILIES.length);
-assert.equal(RANK_TIERS.length, RefData.RANK_TIERS.length);
-
-// 2. 核对每日 Seed 与 6 位 Crockford Base32 PK 码编解码 + 容错/非法码拒收
-for (const dateKey of ['20261204', '20261218', '20270101']) {
-  assert.equal(getDailySeed(dateKey), RefMath.getDailySeed(dateKey), `dailySeed mismatch for ${dateKey}`);
+// 1. 校验 60 支口红色库、6 大色系与 9 档段位完整性
+assert.equal(LIPSTICK_SHADES.length, 60, 'Shades count must be 60');
+assert.equal(SHADE_FAMILIES.length, 7, 'Families count must be 7 (all + 6)');
+assert.equal(RANK_TIERS.length, 9, 'Rank tiers count must be 9');
+const shadeIds = new Set(LIPSTICK_SHADES.map((s) => s.id));
+assert.equal(shadeIds.size, 60, 'All shade IDs must be unique');
+for (const s of LIPSTICK_SHADES) {
+  assert.match(s.hex, /^#[0-9A-Fa-f]{6}$/, `Invalid hex for shade ${s.id}`);
+  assert.ok(s.name.length >= 2 && s.name.length <= 8, `Shade name length check: ${s.name}`);
 }
-for (const [seed, score] of [[1, 0], [12345, 4550], [262143, 30500], [98765, 14200]]) {
-  const code = encodePkCode(seed, score);
-  assert.equal(code, RefMath.encodePkCode(seed, score));
-  const decoded = decodePkCode(code);
-  assert.deepEqual(plain(decoded), plain(RefMath.decodePkCode(code)));
-  // 容错小写与横杠
-  assert.deepEqual(plain(decodePkCode(` ${code.slice(0, 3).toLowerCase()}-${code.slice(3)} `)), plain(decoded));
-}
-assert.equal(decodePkCode('INVALID'), null);
-assert.equal(decodePkCode('000000'), null);
 
-// 3. 核对相同 Seed 下前 30 道题（全色系 + 番茄专场 + 玫瑰专场）：确定性复现、题型节奏/目标色与源版一致、且新难度曲线更紧凑
-for (const [seed, fam] of [[42198, 'all'], [131071, 'tomato'], [77889, 'rose']]) {
-  const newSchedA = createQuestionScheduler(seed, fam);
-  const newSchedB = createQuestionScheduler(seed, fam);
-  const refSched = RefMath.createQuestionScheduler(seed, fam);
-  for (let q = 1; q <= 30; q += 1) {
-    const nq = newSchedA.nextQuestion(q);
-    const nq2 = newSchedB.nextQuestion(q);
-    const rq = refSched.nextQuestion(q);
+// 2. 校验每日 Seed 确定性
+assert.equal(getDailySeed('20261204'), getDailySeed('20261204'));
+assert.ok(getDailySeed('20261204') >= 1 && getDailySeed('20261204') <= 262143);
+
+// 3. 校验多组 Seed × 40 题（含 Q31+ 高难区间）：确定性复现、无泄题合成名、色差平滑收敛
+for (const [seed, fam] of [[42198, 'all'], [131071, 'tomato'], [77889, 'rose'], [55123, 'berry']]) {
+  const schedA = createQuestionScheduler(seed, fam);
+  const schedB = createQuestionScheduler(seed, fam);
+  let prevBMaxDe = 99;
+  for (let q = 1; q <= 40; q += 1) {
+    const nq = schedA.nextQuestion(q);
+    const nq2 = schedB.nextQuestion(q);
     assert.deepEqual(plain(nq), plain(nq2), `Q${q} deterministic replay mismatch`);
     if (q <= 5) {
-      assert.equal(nq.type, rq.type, `Q${q} type mismatch`);
-    } else {
-      assert.ok(nq.type === 'A' || nq.type === 'B', `Q${q} valid type`);
+      assert.equal(nq.type, q % 2 === 1 ? 'A' : 'B', `Q${q} fixed warmup rhythm`);
     }
     if (nq.type === 'A') {
-      assert.ok(nq.target.id.length >= 3, `Q${q} target valid`);
-      if (fam !== 'all') assert.equal(nq.target.family, fam, `Q${q} family match`);
-      assert.equal(nq.hideNames, q >= 16, `Q${q} hideNames mismatch`);
       assert.equal(nq.options.length, 4, `Q${q} options length`);
       assert.equal(nq.options.filter((o) => o.isCorrect).length, 1, `Q${q} single correct`);
+      if (fam !== 'all') assert.equal(nq.target.family, fam, `Q${q} family match`);
+      assert.equal(nq.hideNames, q >= 16, `Q${q} hideNames mismatch`);
       for (const opt of nq.options) {
         if (!opt.isCorrect) {
           assert.ok(opt.de >= 2.0 && opt.de <= 22.0, `Q${q} distractor de out of range: ${opt.de}`);
+          assert.ok(
+            !opt.name.includes(nq.target.name),
+            `Q${q} distractor name "${opt.name}" leaks target "${nq.target.name}"`,
+          );
+          assert.ok(!opt.name.includes('·'), `Q${q} distractor name "${opt.name}" should not contain suffix dot`);
+        }
+      }
+      // 选项两两色差 >= 2.3
+      for (let i = 0; i < nq.options.length; i += 1) {
+        for (let j = i + 1; j < nq.options.length; j += 1) {
+          const pairDe = deltaE2000(hexToLab(nq.options[i].hex), hexToLab(nq.options[j].hex));
+          assert.ok(pairDe >= 2.3, `Q${q} pair deltaE too small: ${pairDe}`);
         }
       }
     } else {
       const expectedGrid = q <= 3 ? 2 : q <= 7 ? 3 : q <= 13 ? 4 : q <= 21 ? 5 : 6;
       assert.equal(nq.gridSize, expectedGrid, `Q${q} gridSize mismatch`);
-      assert.ok(nq.shadeId.length >= 3, `Q${q} shadeId valid`);
       assert.notEqual(nq.oddHex, nq.baseHex, `Q${q} matrix oddHex must differ`);
-      assert.ok(nq.realDe >= 2.5 && nq.realDe <= 18.0, `Q${q} matrix de out of range: ${nq.realDe}`);
+      assert.ok(nq.realDe >= 2.0 && nq.realDe <= 17.5, `Q${q} matrix de out of range: ${nq.realDe}`);
+      if (q >= 31) {
+        assert.ok(nq.realDe <= 3.6, `Q${q} post-30 matrix de must not rebound: ${nq.realDe}`);
+      }
+      prevBMaxDe = Math.min(prevBMaxDe, nq.realDe);
     }
   }
 }
 
-// 4. 核对时间预算封顶、10 连击 Fever、计分与估算百分位与源版一致
-for (const [t, used, qNum, combo] of [
-  [29.5, 0, 1, 1],
-  [34.6, 5, 3, 10], // 触发 TIME_MAX = 35.0 截断
-  [20.0, 27.5, 10, 10], // 触发 GAIN_BUDGET_MAX = 28.0 截断
-  [10.0, 28.0, 25, 20], // 预算耗尽后加时 = 0
-]) {
-  assert.deepEqual(
-    plain(applyCorrectTime(t, used, qNum, combo)),
-    plain(RefMath.applyCorrectTime(t, used, qNum, combo)),
-  );
-  assert.deepEqual(plain(applyWrongTime(t, qNum)), plain(RefMath.applyWrongTime(t, qNum)));
-}
-for (const [type, qNum, react, combo] of [
-  ['A', 1, 0.8, 1],
-  ['B', 12, 1.5, 10],
-  ['A', 35, 2.5, 40],
-]) {
-  assert.equal(computeQuestionScore(type, qNum, react, combo), RefMath.computeQuestionScore(type, qNum, react, combo));
-}
-for (const score of [0, 800, 3000, 14000, 30000]) {
-  assert.equal(estimatePercentile(score), RefMath.estimatePercentile(score));
-}
+// 4. 校验矩阵难度标签全分支可达
+assert.equal(getMatrixDifficultyLabel(14.5), '入门辨色');
+assert.equal(getMatrixDifficultyLabel(10.0), '进阶色差');
+assert.equal(getMatrixDifficultyLabel(7.0), '高难姐妹色');
+assert.equal(getMatrixDifficultyLabel(4.5), '地狱级微差');
+assert.equal(getMatrixDifficultyLabel(3.0), '神级眼力考验');
 
-// 5. 核对纯状态机完整流转：连击、防重入锁、错题停表、时间归零结算与图鉴去重
+// 5. 校验时间预算封顶、10 连击 Fever、计分与百分位
+assert.equal(applyCorrectTime(34.6, 5, 3, 10).timeLeft, TIME_MAX);
+assert.equal(applyCorrectTime(20.0, 27.5, 10, 10).gainBudgetUsed, GAIN_BUDGET_MAX);
+assert.equal(applyCorrectTime(10.0, 28.0, 25, 20).actualGain, 0);
+assert.equal(applyWrongTime(1.0, 1).timeLeft, 0);
+assert.ok(computeQuestionScore('A', 1, 0.8, 1) > computeQuestionScore('A', 1, 2.5, 1));
+assert.ok(estimatePercentile(3000) >= 49 && estimatePercentile(3000) <= 51);
+
+// 6. 校验状态机：防重入锁、locked 期间不扣时、题型 B 下标越界拦截、PK 保留色系
 const engine = new ColorChallengeEngine();
-let profile = createDefaultProfile('test_u1');
-let snap = engine.startRun({ mode: 'endless', seed: 42198, family: 'all' });
-assert.equal(snap.screen, 'PLAYING');
-assert.equal(snap.timeLeft, TIME_INIT);
+let profile = createDefaultProfile('test-player');
+const s0 = engine.startRun({ mode: 'pk', seed: 42198, family: 'rose', pkTarget: { score: 2500, family: 'rose' } });
+assert.equal(s0.screen, 'PLAYING');
+assert.equal(s0.family, 'rose');
+assert.equal(s0.timeLeft, TIME_INIT);
 
-// Q1 答对
-const q1 = snap.currentQ;
+// 答对后进入 locked 过渡期：重复作答与 tick 均不得改变状态/扣时
+const q1 = s0.currentQ;
 const correctIdx1 = q1.type === 'A' ? q1.options.findIndex((o) => o.isCorrect) : q1.oddIndex;
-const res1 = engine.submitAnswer(correctIdx1, 0.7, profile.unlockedShades);
-assert.equal(res1.outcome.isCorrect, true);
-assert.equal(res1.outcome.isFastSnap, true);
-assert.ok(res1.outcome.newlyUnlockedShade !== null);
-profile.unlockedShades.push(res1.outcome.newlyUnlockedShade.id);
+const ans1 = engine.submitAnswer(correctIdx1, 0.65, profile.unlockedShades);
+assert.ok(ans1.outcome?.isCorrect);
+assert.equal(ans1.snapshot.locked, true);
+const timeAfterAns1 = ans1.snapshot.timeLeft;
+assert.equal(engine.submitAnswer(0, 0.2, profile.unlockedShades).outcome, null);
+assert.equal(engine.tick(0.1).snapshot.timeLeft, timeAfterAns1, 'tick must not deduct time while locked');
 
-// 连点防重入（locked 期间忽略第二次点击）
-const dup = engine.submitAnswer(correctIdx1, 0.8, profile.unlockedShades);
-assert.equal(dup.outcome, null);
+// Q2 为题型 B：测试越界下标 -1 与 999 均被安全拦截不扣时
+const s2 = engine.advanceQuestion().snapshot;
+assert.equal(s2.currentQ?.type, 'B');
+assert.equal(engine.submitAnswer(-1, 0.5, profile.unlockedShades).outcome, null);
+assert.equal(engine.submitAnswer(999, 0.5, profile.unlockedShades).outcome, null);
+assert.equal(engine.getSnapshot().locked, false);
 
-// 推进到 Q2 答错 -> 进入 FEEDBACK_BRIEF 且停表不扣时间
-engine.advanceQuestion();
-const snapQ2 = engine.getSnapshot();
-const wrongIdx2 = snapQ2.currentQ.type === 'A'
-  ? snapQ2.currentQ.options.findIndex((o) => !o.isCorrect)
-  : (snapQ2.currentQ.oddIndex + 1) % (snapQ2.currentQ.gridSize * snapQ2.currentQ.gridSize);
-const res2 = engine.submitAnswer(wrongIdx2, 1.2, profile.unlockedShades);
-assert.equal(res2.outcome.isCorrect, false);
-assert.equal(res2.snapshot.screen, 'FEEDBACK_BRIEF');
-assert.equal(res2.snapshot.combo, 0);
-assert.equal(res2.snapshot.stats.mistakes.length, 1);
+// 切题答错进入 FEEDBACK_BRIEF 后 tick 不扣时
+const wrongIdx2 = (s2.currentQ.oddIndex + 1) % (s2.currentQ.gridSize * s2.currentQ.gridSize);
+const ans2 = engine.submitAnswer(wrongIdx2, 1.5, profile.unlockedShades);
+assert.equal(ans2.outcome?.isCorrect, false);
+assert.equal(ans2.snapshot.screen, 'FEEDBACK_BRIEF');
+const pausedTime = ans2.snapshot.timeLeft;
+assert.equal(engine.tick(0.1).snapshot.timeLeft, pausedTime);
 
-const beforeTick = res2.snapshot.timeLeft;
-const frozenTick = engine.tick(0.08);
-assert.equal(frozenTick.snapshot.timeLeft, beforeTick, 'FEEDBACK_BRIEF must pause timer');
-
-// 回到 PLAYING 后单帧 dt 超大值应限幅 0.1s
-engine.advanceQuestion();
-const afterAdv = engine.getSnapshot().timeLeft;
-const tickRes = engine.tick(5.0);
-assert.ok(Math.abs((afterAdv - tickRes.snapshot.timeLeft) - 0.1) < 1e-6, 'dt must clamp to 0.1s');
-
-// 耗尽时间结算
-for (let i = 0; i < 400; i += 1) {
-  const tr = engine.tick(0.1);
-  if (tr.finished) break;
-}
-const fin = engine.finishRun(profile, '20261204');
+const fin = engine.finishRun(profile, '20261205');
 assert.equal(fin.snapshot.screen, 'RESULT');
-assert.equal(fin.report.pkCode.length, 6);
-assert.equal(fin.nextProfile.totalGames, 1);
+assert.ok(fin.report.score > 0);
+assert.equal(fin.report.mistakes.length, 1);
 
-// 6. 核对抖音信息流卡面 3 步热身包（严格 <= 3 步且 A->A->B 结构）
-const warmup = buildDailyCardWarmupPack('20261204');
+// 7. 校验卡面 3 步极速热身生成
+const warmup = buildDailyCardWarmupPack('20261205', {
+  '101': { shadeId: '101', failRatePct: 78, confusedName: '赤茶橘棕' },
+});
 assert.equal(warmup.steps.length, 3);
 assert.equal(warmup.steps[0].type, 'A');
 assert.equal(warmup.steps[1].type, 'A');
 assert.equal(warmup.steps[2].type, 'B');
-assert.equal(warmup.previewTiers.length, 4);
+assert.equal(warmup.steps[2].gridSize, 3);
 
-console.log('✅ ALL STEP 4 MODEL & CROSS-CHECK TESTS PASSED! (60 shades, 90 cross-checked questions, state machine & warmup pack verified)');
+// 8. 校验 5 个 WAV 均为 16-bit PCM 且体积 > 4096 字节（杜绝 0x00 直流爆音与 Base64 内联）
+const audioDir = path.join(repoRoot, 'shared/assets/audio');
+for (const name of ['tap.wav', 'correct.wav', 'fever.wav', 'wrong.wav', 'finish.wav']) {
+  const buf = fs.readFileSync(path.join(audioDir, name));
+  assert.ok(buf.length > 4096, `${name} must be > 4096 bytes`);
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(buf.readUInt16LE(34), 16, `${name} must be 16-bit PCM`);
+}
+
+console.log('✅ ALL STANDALONE CORE & AUDIO UNIT TESTS PASSED! (60 shades, 160 questions, state machine, warmup & 5×16-bit WAVs)');

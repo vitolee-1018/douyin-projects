@@ -54,8 +54,8 @@ export function drawLipstickSwatch(
   ctx.fillStyle = armGlow;
   ctx.fillRect(0, 0, W, H);
 
-  const swLeft = 74;
-  const swW = 204;
+  const swLeft = Math.round(W * 0.23);
+  const swW = Math.round(W * 0.64);
   const swH = Math.round(H * 0.46);
   const swTop = Math.round((H - swH) / 2);
 
@@ -152,7 +152,7 @@ export function drawLipstickSwatch(
 
   // 5. 左侧极简黑金唇釉植绒刷头剪影
   ctx.save();
-  ctx.translate(46, Math.round(H * 0.5));
+  ctx.translate(Math.round(W * 0.145), Math.round(H * 0.5));
   ctx.rotate(-0.24);
   ctx.fillStyle = '#1D1917';
   ctx.fillRect(-52, -4, 34, 8);

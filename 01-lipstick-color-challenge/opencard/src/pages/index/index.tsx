@@ -1,7 +1,9 @@
 /**
  * 《30秒口红色感挑战》兴趣卡卡面（OpenCard / OpenLynx）
- * 严格遵循门禁规范：核心操作 <= 3 步（2 道试色鉴色 + 1 道 3×3 姐妹色找不同 -> 热身段位揭晓）
- * 支持通过 navigateToMiniProgram + storage 兜底将热身结果无缝交接给落地页完整 30 秒挑战。
+ * 严格遵循门禁与渲染规范：
+ * - 核心操作 <= 3 步（2 道试色鉴色 + 1 道姐妹色微差矩阵 -> 热身段位揭晓）
+ * - useLoad 与 useCardTaro 协同就绪后再 bootstrap，不丢弃宿主预取数据
+ * - 支持 343×300 ~ 343×436 全槽高弹性布局，零禁用 CSS 属性，零纵向截断
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text } from '@tarojs/components';
@@ -16,14 +18,13 @@ import {
 } from '@/services/card-data';
 import './index.css';
 
-// 组件外声明预加载 AppID 列表（遵循 api.md 小程序跳转预加载规范）
 const miniAppPreloadAppList = [APP_ID].filter((id) => id.length > 0);
-
 const WARMUP_HANDOFF_KEY = 'cc_warmup_handoff';
 
 export default function IndexPage() {
   const taroRef = useRef<openCardTaro>();
   const mountedRef = useRef(true);
+  const loadedRef = useRef(false);
   const bootstrappedRef = useRef(false);
   const loadDataRef = useRef<OpenCardLoadData>();
   const miniAppReadyRef = useRef(false);
@@ -93,16 +94,21 @@ export default function IndexPage() {
     }
   }, []);
 
-  const tryBootstrapCardData = useCallback(() => {
-    if (bootstrappedRef.current || !taroRef.current) return;
-    bootstrappedRef.current = true;
-    void bootstrapCardData();
-  }, [bootstrapCardData]);
+  const tryBootstrapCardData = useCallback(
+    (force = false) => {
+      if (bootstrappedRef.current || !taroRef.current) return;
+      if (!force && !loadedRef.current) return;
+      bootstrappedRef.current = true;
+      void bootstrapCardData();
+    },
+    [bootstrapCardData],
+  );
 
   useLoad((...args: unknown[]) => {
     const query = args[0] as Record<string, unknown> | undefined;
     const data = args[1] as OpenCardLoadData | undefined;
     loadDataRef.current = extractOpenCardLoadData(query, data);
+    loadedRef.current = true;
     tryBootstrapCardData();
   });
 
@@ -114,6 +120,8 @@ export default function IndexPage() {
 
   useReady(() => {
     miniAppReadyRef.current = true;
+    // 兜底：极端环境若未先触发 useLoad，在 useReady 强制启动一次
+    tryBootstrapCardData(true);
     tryPreloadMiniApps();
   });
 
@@ -177,8 +185,8 @@ export default function IndexPage() {
       } else {
         isCorrect = idx === step.oddIndex;
         okText = isCorrect
-          ? `眼力超毒！一眼揪出姐妹色微差`
-          : `差点看花眼！金框那支才是不同色`;
+          ? '眼力超毒！一眼揪出姐妹色微差'
+          : '差点看花眼！金框那支才是不同色';
       }
 
       const nextCorrect = isCorrect ? correctCount + 1 : correctCount;
@@ -232,6 +240,14 @@ export default function IndexPage() {
     resultView?.previewTiers[0];
 
   const isReadyQuiz = Boolean(cardData && initialView && resultView && activeStep && matchedTier);
+  const showSwatchGloss =
+    activeStep?.type === 'A' &&
+    (activeStep.finishLabel === '镜面水光' || activeStep.finishLabel === '缎光绸缎');
+
+  const matrixIndices =
+    activeStep?.type === 'B'
+      ? Array.from({ length: Math.max(2, Math.min(6, activeStep.gridSize || 3)) }, (_, i) => i)
+      : [];
 
   return (
     <View className="widget-root">
@@ -283,7 +299,7 @@ export default function IndexPage() {
             className="widget-adaptive"
             onClick={() => {
               bootstrappedRef.current = false;
-              tryBootstrapCardData();
+              tryBootstrapCardData(true);
             }}
           >
             <Text className="widget-state-message">色卡加载稍慢，轻点重新获取今日口红题</Text>
@@ -293,7 +309,7 @@ export default function IndexPage() {
             <Text className="widget-state-message">正在调配今日高定口红色卡…</Text>
           </View>
         ) : phase === 'result' ? (
-          <View className="cc-result-body">
+          <View className="cc-result-inner">
             <View className="cc-result-swatch-bar" style={{ backgroundColor: matchedTier.accentHex }}>
               <Text className="cc-result-score-text">
                 答对 {correctCount} / {steps.length} 题
@@ -304,7 +320,7 @@ export default function IndexPage() {
             <Text className="cc-result-sub">{resultView.ctaHint}</Text>
           </View>
         ) : (
-          <View className="cc-quiz-body">
+          <View className="cc-quiz-inner">
             <Text className="cc-prompt-text">{activeStep.prompt}</Text>
 
             {activeStep.type === 'A' ? (
@@ -318,10 +334,9 @@ export default function IndexPage() {
                   </View>
                   <View className="cc-swatch-skin">
                     <View className="cc-swatch-stroke" style={{ backgroundColor: activeStep.shadeHex }}>
-                      <View className="cc-swatch-gloss" />
+                      {showSwatchGloss ? <View className="cc-swatch-gloss" /> : null}
                     </View>
                   </View>
-                  <Text className="cc-stage-tip">观察肤色试色质感，点选下方唯一对应色号</Text>
                 </View>
 
                 <View className="cc-opt-grid">
@@ -387,10 +402,10 @@ export default function IndexPage() {
                   </Text>
                 </View>
                 <View className="cc-matrix-grid">
-                  {[0, 1, 2].map((rowIdx) => (
+                  {matrixIndices.map((rowIdx) => (
                     <View key={rowIdx} className={rowIdx > 0 ? 'cc-matrix-row cc-matrix-row-gap' : 'cc-matrix-row'}>
-                      {[0, 1, 2].map((colIdx) => {
-                        const cellIdx = rowIdx * 3 + colIdx;
+                      {matrixIndices.map((colIdx) => {
+                        const cellIdx = rowIdx * matrixIndices.length + colIdx;
                         const isOdd = cellIdx === activeStep.oddIndex;
                         const isReveal = pickedIdx !== null && isOdd;
                         const isWrong = pickedIdx === cellIdx && !isOdd;

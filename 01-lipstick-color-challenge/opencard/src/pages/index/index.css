@@ -5,19 +5,11 @@
   width: 100%;
   height: 100%;
   margin: 0;
-  padding: 2.6vh 4vw;
+  padding: 2vh 3.8vw;
   background: var(--widget-bg);
   border: 1px solid var(--line-default);
   border-radius: 12px;
   overflow: hidden;
-}
-
-.widget-header,
-.widget-footer {
-  display: flex;
-  flex-grow: 0;
-  flex-shrink: 0;
-  flex-basis: auto;
 }
 
 .widget-body {
@@ -48,22 +40,22 @@
   flex-shrink: 0;
 }
 
-/* 顶部极简进度与翻车率共鸣栏 */
+/* 顶部进度与翻车率共鸣栏（严禁 justify-content: space-between，改用左区 flex: 1 撑开） */
 .cc-header {
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
   width: 100%;
   flex: 0 0 auto;
-  margin-bottom: 1.4vh;
+  margin-bottom: 1.2vh;
 }
 
 .cc-header-left {
   display: flex;
   flex-direction: row;
   align-items: center;
-  flex: 0 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .cc-dots {
@@ -94,12 +86,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 10px;
+  padding: 2px 9px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.2);
   flex: 0 0 auto;
-  margin-right: 8px;
+  margin-right: 6px;
 }
 
 .cc-step-pill-text {
@@ -112,7 +104,7 @@
 .cc-fail-pill {
   display: flex;
   align-items: center;
-  padding: 3px 10px;
+  padding: 2px 9px;
   border-radius: 999px;
   background: rgba(198, 155, 83, 0.22);
   border: 1px solid rgba(240, 207, 133, 0.42);
@@ -127,7 +119,8 @@
 }
 
 /* 答题主区 */
-.cc-quiz-body {
+.cc-quiz-body,
+.cc-quiz-inner {
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -137,14 +130,17 @@
 
 .cc-prompt-text {
   color: #ffffff;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
-  line-height: 23px;
-  margin-bottom: 1.6vh;
+  line-height: 22px;
+  margin-bottom: 1.2vh;
   flex: 0 0 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* 题型 A：深酒红香槟高定试色台（主视觉焦点） + 紧凑 2×2 膏体选项 */
+/* 题型 A：深酒红香槟高定试色台 + 弹性紧凑 2×2 膏体选项（300px 矮槽零裁切） */
 .cc-stage-a {
   display: flex;
   flex-direction: column;
@@ -157,13 +153,12 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   width: 100%;
   flex: 1 1 0;
   min-height: 0;
-  padding: 12px 14px;
-  margin-bottom: 1.6vh;
-  border-radius: 16px;
+  padding: 10px 12px;
+  margin-bottom: 1.2vh;
+  border-radius: 14px;
   background: linear-gradient(160deg, rgba(255, 240, 232, 0.14) 0%, rgba(28, 10, 14, 0.34) 100%);
   border: 1px solid rgba(248, 223, 163, 0.28);
 }
@@ -172,9 +167,9 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
   width: 100%;
   flex: 0 0 auto;
+  margin-bottom: 8px;
 }
 
 .cc-stage-brand {
@@ -183,6 +178,11 @@
   font-weight: 600;
   line-height: 15px;
   letter-spacing: 1px;
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cc-swatch-skin {
@@ -193,14 +193,12 @@
   justify-content: center;
   width: 100%;
   flex: 1 1 0;
-  min-height: 72px;
-  margin-top: 10px;
-  margin-bottom: 10px;
-  padding: 10px 14px;
-  border-radius: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
   background: linear-gradient(135deg, #f3dfd0 0%, #ead0be 58%, #e0bfa9 100%);
   border: 1px solid rgba(255, 255, 255, 0.42);
-  box-shadow: 0 6px 18px rgba(18, 6, 9, 0.24);
+  box-shadow: 0 4px 14px rgba(18, 6, 9, 0.22);
 }
 
 .cc-swatch-stroke {
@@ -209,43 +207,35 @@
   flex-direction: column;
   justify-content: flex-start;
   width: 82%;
-  height: 46px;
-  padding: 8px 16px;
-  border-radius: 24px;
-  box-shadow: 0 6px 14px rgba(29, 25, 23, 0.26);
+  height: 36px;
+  padding: 6px 14px;
+  border-radius: 20px;
+  box-shadow: 0 4px 12px rgba(29, 25, 23, 0.24);
 }
 
 .cc-swatch-gloss {
   width: 64%;
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.46);
-}
-
-.cc-stage-tip {
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 15px;
-  text-align: center;
-  flex: 0 0 auto;
 }
 
 .cc-finish-tag {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: rgba(29, 25, 23, 0.56);
   border: 1px solid rgba(248, 223, 163, 0.35);
+  flex: 0 0 auto;
 }
 
 .cc-finish-tag-text {
   color: #f8dfa3;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 500;
-  line-height: 15px;
+  line-height: 14px;
 }
 
 .cc-opt-grid {
@@ -263,7 +253,7 @@
 }
 
 .cc-opt-row-bottom {
-  margin-top: 8px;
+  margin-top: 7px;
 }
 
 .cc-opt-btn {
@@ -273,15 +263,15 @@
   align-items: center;
   flex: 1 1 0;
   min-width: 0;
-  height: 58px;
-  padding: 8px 10px;
-  border-radius: 12px;
+  min-height: 44px;
+  padding: 7px 9px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .cc-opt-left {
-  margin-right: 8px;
+  margin-right: 7px;
 }
 
 .cc-opt-ok {
@@ -299,14 +289,14 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  width: 36px;
-  height: 36px;
-  padding: 4px 5px;
-  border-radius: 10px;
+  width: 30px;
+  height: 30px;
+  padding: 3px 4px;
+  border-radius: 8px;
   border: 1.5px solid rgba(255, 255, 255, 0.55);
-  box-shadow: 0 3px 8px rgba(18, 6, 9, 0.25);
+  box-shadow: 0 2px 6px rgba(18, 6, 9, 0.22);
   flex: 0 0 auto;
-  margin-right: 10px;
+  margin-right: 8px;
 }
 
 .cc-opt-chip-sheen {
@@ -326,16 +316,20 @@
 
 .cc-opt-name {
   color: #ffffff;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 20px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* 题型 B：3×3 姐妹色矩阵 */
+/* 题型 B：姐妹色矩阵（父级 justify-content: center 替代 margin-*: auto） */
 .cc-stage-b {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   width: 100%;
   flex: 1 1 0;
   min-height: 0;
@@ -345,7 +339,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 1.4vh;
+  margin-bottom: 1.2vh;
   flex: 0 0 auto;
 }
 
@@ -360,14 +354,12 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 66vw;
-  height: 66vw;
-  max-height: 48vh;
-  max-width: 48vh;
-  margin-top: auto;
-  margin-bottom: auto;
-  padding: 8px;
-  border-radius: 14px;
+  width: 56vw;
+  height: 56vw;
+  max-height: 44vh;
+  max-width: 44vh;
+  padding: 6px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.14);
 }
 
@@ -411,35 +403,48 @@
   justify-content: center;
   width: 100%;
   flex: 0 0 auto;
-  padding-top: 1.6vh;
+  padding-top: 1.2vh;
 }
 
 .cc-footer-hint {
   color: rgba(255, 255, 255, 0.72);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
   line-height: 16px;
   text-align: center;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cc-footer-ok {
   color: #6ef2a5;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 16px;
   text-align: center;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cc-footer-err {
   color: #ff9eb0;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 16px;
   text-align: center;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 结果态 */
-.cc-result-body {
+.cc-result-body,
+.cc-result-inner {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -453,9 +458,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 18px;
+  padding: 5px 16px;
   border-radius: 999px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   border: 1px solid rgba(255, 255, 255, 0.35);
 }
 
@@ -468,27 +473,27 @@
 
 .cc-result-title {
   color: #f8dfa3;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
-  line-height: 32px;
+  line-height: 30px;
   text-align: center;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .cc-result-comment {
   color: #ffffff;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 400;
-  line-height: 20px;
+  line-height: 19px;
   text-align: center;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .cc-result-sub {
   color: rgba(255, 255, 255, 0.7);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
-  line-height: 17px;
+  line-height: 16px;
   text-align: center;
 }
 
@@ -498,7 +503,7 @@
   align-items: center;
   width: 100%;
   flex: 0 0 auto;
-  padding-top: 2vh;
+  padding-top: 1.6vh;
 }
 
 .cc-cta-primary {
@@ -508,7 +513,7 @@
   justify-content: center;
   flex: 2 1 0;
   min-width: 0;
-  height: 44px;
+  height: 42px;
   padding: 0 14px;
   border-radius: 12px;
   background: #ffffff;
@@ -517,7 +522,7 @@
 
 .cc-cta-primary-text {
   color: #1d1917;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 20px;
 }
@@ -529,7 +534,7 @@
   justify-content: center;
   flex: 1 1 0;
   min-width: 0;
-  height: 44px;
+  height: 42px;
   padding: 0 10px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.14);

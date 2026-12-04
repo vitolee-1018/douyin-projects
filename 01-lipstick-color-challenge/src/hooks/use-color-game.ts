@@ -1,10 +1,9 @@
 /**
- * 《30秒口红色感挑战》落地页业务控制层（Step 5）
- * 职责：
- * - 持有 ColorChallengeEngine 实例，通过 useFrameScheduler 驱动 30s 实时倒计时
- * - 完整对接 Taro 生命周期（useLoad / useDidShow / useDidHide / useUnload）
- * - 统一管理定时器、防重入锁、音频轮询池、屏幕常亮与串行存档，销毁时零残留
- * - 异步对接服务端日榜、真人 PK 战书、全网口红翻车率与 AI 时尚主编毒评（异常静默降级）
+ * 《30秒口红色感挑战》落地页业务控制层
+ * - 统一使用 Date.now() 驱动 30s 倒计时，避免 rAF 高精度时间戳与 Date.now() 混用
+ * - 切后台自动挂起待切题定时器并补偿单题反应时长，回前台无缝恢复
+ * - 全异步回调受 mountedRef 与递增请求序号保护，防卸载后 setState 与 Tab 乱序覆盖
+ * - 安全解析好友转发 PK 与卡面热身参数，所有外部入参均做边界收敛与 try/catch 解码
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDidHide, useDidShow, useLoad, useUnload } from '@tarojs/taro';
@@ -45,6 +44,16 @@ import {
 
 const PROFILE_STORAGE_KEY = 'dy_cc_profile_v1';
 const WARMUP_HANDOFF_KEY = 'cc_warmup_handoff';
+const VALID_FAMILIES = new Set<ShadeFamilyKey>(['all', 'tomato', 'crimson', 'rose', 'milktea', 'berry', 'coral']);
+
+function safeDecodeURIComponent(raw: string | undefined, fallback = ''): string {
+  if (typeof raw !== 'string' || !raw) return fallback;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
 
 export interface FeedbackBannerState {
   text: string;
@@ -63,16 +72,27 @@ export interface AnswerHighlightState {
   isCorrect: boolean;
 }
 
+interface PendingNextMeta {
+  dueAtMs: number;
+  remainingMs: number;
+  shouldFinish: boolean;
+  expectedRunId: number;
+}
+
 export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
   const engineRef = useRef<ColorChallengeEngine>(new ColorChallengeEngine());
   const audioRef = useRef<MiniappAudioPlayer | null>(null);
+  const mountedRef = useRef<boolean>(true);
   const lastTickMsRef = useRef<number>(0);
   const qStartMsRef = useRef<number>(0);
+  const hiddenAtMsRef = useRef<number | null>(null);
   const isHiddenRef = useRef<boolean>(false);
   const activeRunIdRef = useRef<number>(0);
+  const leaderboardReqSeqRef = useRef<number>(0);
   const lastCountdownSecRef = useRef<number>(0);
 
   const nextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingNextRef = useRef<PendingNextMeta | null>(null);
   const deltaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const profileRef = useRef<PlayerProfile>(createDefaultProfile());
@@ -92,7 +112,6 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
   const [countdownBig, setCountdownBig] = useState<number>(0);
   const [flashKind, setFlashKind] = useState<'none' | 'ok' | 'err'>('none');
 
-  // 路线 1 服务端增强态（全服榜 / 翻车榜 / AI 时尚主编毒评）
   const [serverRankInfo, setServerRankInfo] = useState<{ myRank: number | null; totalPlayers: number } | null>(null);
   const [topFailShades, setTopFailShades] = useState<ShadeFailStatItem[]>([]);
   const [aiReviewText, setAiReviewText] = useState<string>('');
@@ -114,6 +133,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
       clearTimeout(nextTimerRef.current);
       nextTimerRef.current = null;
     }
+    pendingNextRef.current = null;
     if (deltaTimerRef.current) {
       clearTimeout(deltaTimerRef.current);
       deltaTimerRef.current = null;
@@ -152,25 +172,16 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     ensureAudio().play('finish');
     vibrateShortSafe(report.isNewBest || report.maxCombo >= 10 ? 'medium' : 'heavy');
 
-    // 异步上报服务端：记录全服日榜、真人 PK 战书与全网口红翻车率（失败静默兜底）
     void submitRunToServer({
       playerId: nextProfile.playerId,
-      nickname: nextProfile.nickname,
       mode: report.mode,
       family: report.family,
-      dateKey,
-      seed: report.seed,
       score: report.score,
       maxCombo: report.maxCombo,
       correctCount: report.correctCount,
-      tierLevel: report.tierLevel,
-      tierName: report.tierName,
-      pkCode: report.pkCode,
-      targetPkCode: report.pkTarget?.code,
-      mistakes: report.mistakes,
       shadeEvents: finSnap.stats.shadeEvents,
     }).then((res) => {
-      if (activeRunIdRef.current !== runId) return;
+      if (!mountedRef.current || activeRunIdRef.current !== runId) return;
       if (res) {
         setServerRankInfo({ myRank: res.myRank, totalPlayers: res.totalPlayers });
         if (Array.isArray(res.topFailShades)) {
@@ -179,17 +190,15 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
       }
     });
 
-    // 异步请求抖音内置 AI 时尚主编毒舌诊断（失败平滑回退静态金句）
     void fetchAiEditorReview({
       score: report.score,
-      tierName: report.tierName,
       correctCount: report.correctCount,
       maxCombo: report.maxCombo,
       avgReact: report.avgReact,
       modeLabel: report.modeLabel,
       mistakes: report.mistakes,
     }).then((review) => {
-      if (activeRunIdRef.current !== runId) return;
+      if (!mountedRef.current || activeRunIdRef.current !== runId) return;
       setAiReviewLoading(false);
       if (review) {
         setAiReviewText(review);
@@ -197,46 +206,83 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     });
   }, [clearAllTimers, ensureAudio, persistProfile]);
 
-  // 实时倒计时帧循环（遵循 useFrameScheduler 与 dt <= 0.1s 限幅）
-  const runTickLoop = useCallback(
-    (nowMs: number) => {
-      const current = engineRef.current.getSnapshot();
-      if (current.screen !== 'PLAYING' && current.screen !== 'FEEDBACK_BRIEF') {
-        return;
+  const scheduleNextTransition = useCallback(
+    (delayMs: number, shouldFinish: boolean, expectedRunId: number) => {
+      if (nextTimerRef.current) {
+        clearTimeout(nextTimerRef.current);
+        nextTimerRef.current = null;
       }
-
-      if (current.screen === 'PLAYING' && !isHiddenRef.current) {
-        const dtSec = Math.max(0, (nowMs - lastTickMsRef.current) / 1000);
-        const { snapshot: nextSnap, finished } = engineRef.current.tick(dtSec);
-        setSnapshot(nextSnap);
-
-        const sec = Math.ceil(nextSnap.timeLeft);
-        if (sec >= 1 && sec <= 3) {
-          setCountdownBig(sec);
-          if (sec !== lastCountdownSecRef.current) {
-            vibrateShortSafe('light');
-          }
-        } else if (lastCountdownSecRef.current !== 0) {
-          setCountdownBig(0);
+      const safeDelay = Math.max(0, delayMs);
+      pendingNextRef.current = {
+        dueAtMs: Date.now() + safeDelay,
+        remainingMs: safeDelay,
+        shouldFinish,
+        expectedRunId,
+      };
+      nextTimerRef.current = setTimeout(() => {
+        nextTimerRef.current = null;
+        pendingNextRef.current = null;
+        if (!mountedRef.current || activeRunIdRef.current !== expectedRunId) return;
+        if (shouldFinish) {
+          finalizeRun();
+          return;
         }
-        lastCountdownSecRef.current = sec >= 1 && sec <= 3 ? sec : 0;
-
+        const { snapshot: advSnap, finished } = engineRef.current.advanceQuestion();
         if (finished) {
           finalizeRun();
           return;
         }
-      }
-
-      lastTickMsRef.current = nowMs;
-      scheduleNextFrame(runTickLoop);
+        qStartMsRef.current = Date.now();
+        lastTickMsRef.current = Date.now();
+        setAnswerHighlight(null);
+        setFeedbackBanner(null);
+        setFlashKind('none');
+        setSnapshot(advSnap);
+      }, safeDelay);
     },
-    [finalizeRun, scheduleNextFrame],
+    [finalizeRun],
   );
+
+  // 实时倒计时帧循环：统一采用 Date.now()，杜绝 rAF 与 Date.now() 时钟源混用
+  const runTickLoop = useCallback(() => {
+    if (!mountedRef.current) return;
+    const nowMs = Date.now();
+    const current = engineRef.current.getSnapshot();
+    if (current.screen !== 'PLAYING' && current.screen !== 'FEEDBACK_BRIEF') {
+      return;
+    }
+
+    if (current.screen === 'PLAYING' && !current.locked && !isHiddenRef.current) {
+      const dtSec = Math.max(0, (nowMs - lastTickMsRef.current) / 1000);
+      const { snapshot: nextSnap, finished } = engineRef.current.tick(dtSec);
+      setSnapshot(nextSnap);
+
+      const sec = Math.ceil(nextSnap.timeLeft);
+      if (sec >= 1 && sec <= 3) {
+        setCountdownBig(sec);
+        if (sec !== lastCountdownSecRef.current) {
+          vibrateShortSafe('light');
+        }
+      } else if (lastCountdownSecRef.current !== 0) {
+        setCountdownBig(0);
+      }
+      lastCountdownSecRef.current = sec >= 1 && sec <= 3 ? sec : 0;
+
+      if (finished) {
+        finalizeRun();
+        return;
+      }
+    }
+
+    lastTickMsRef.current = nowMs;
+    scheduleNextFrame(runTickLoop);
+  }, [finalizeRun, scheduleNextFrame]);
 
   const startGame = useCallback(
     (mode: GameMode, options?: { seed?: number; pkTarget?: PkTarget | null; family?: ShadeFamilyKey }) => {
       clearAllTimers();
-      const targetFamily = mode === 'endless' ? options?.family || selectedFamily : 'all';
+      const targetFamily: ShadeFamilyKey =
+        mode === 'daily' ? 'all' : options?.family || selectedFamily;
       const nextSnap = engineRef.current.startRun({
         mode,
         seed: options?.seed ?? (mode === 'daily' ? getDailySeed() : randomSeed18()),
@@ -246,8 +292,9 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
 
       activeRunIdRef.current = nextSnap.runId;
       lastCountdownSecRef.current = 0;
-      qStartMsRef.current = Date.now();
-      lastTickMsRef.current = Date.now();
+      const now = Date.now();
+      qStartMsRef.current = now;
+      lastTickMsRef.current = now;
 
       setSnapshot(nextSnap);
       setFeedbackBanner(null);
@@ -295,7 +342,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
         });
         if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
         deltaTimerRef.current = setTimeout(() => {
-          setTimeDelta(null);
+          if (mountedRef.current) setTimeDelta(null);
         }, 650);
       }
 
@@ -313,7 +360,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
           setNewlyUnlocked(outcome.newlyUnlockedShade);
           if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
           unlockTimerRef.current = setTimeout(() => {
-            setNewlyUnlocked(null);
+            if (mountedRef.current) setNewlyUnlocked(null);
           }, 1100);
         }
       } else {
@@ -321,31 +368,13 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
         vibrateShortSafe('heavy');
       }
 
-      const expectedRunId = nextSnap.runId;
-      if (nextTimerRef.current) clearTimeout(nextTimerRef.current);
-      nextTimerRef.current = setTimeout(() => {
-        if (activeRunIdRef.current !== expectedRunId) return;
-        if (outcome.shouldFinish) {
-          finalizeRun();
-          return;
-        }
-        const { snapshot: advSnap, finished } = engineRef.current.advanceQuestion();
-        if (finished) {
-          finalizeRun();
-          return;
-        }
-        qStartMsRef.current = Date.now();
-        lastTickMsRef.current = Date.now();
-        setAnswerHighlight(null);
-        setFeedbackBanner(null);
-        setFlashKind('none');
-        setSnapshot(advSnap);
-      }, outcome.nextDelayMs);
+      scheduleNextTransition(outcome.nextDelayMs, outcome.shouldFinish, nextSnap.runId);
     },
-    [ensureAudio, finalizeRun, persistProfile],
+    [ensureAudio, persistProfile, scheduleNextTransition],
   );
 
   const quitToHome = useCallback(() => {
+    activeRunIdRef.current += 1;
     clearAllTimers();
     const homeSnap = engineRef.current.returnHome();
     setSnapshot(homeSnap);
@@ -371,17 +400,23 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
 
   const acceptSharePk = useCallback(() => {
     if (!pendingPk) return;
-    startGame('pk', { seed: pendingPk.seed, pkTarget: pendingPk });
+    startGame('pk', {
+      seed: pendingPk.seed,
+      family: pendingPk.family || 'all',
+      pkTarget: pendingPk,
+    });
   }, [pendingPk, startGame]);
 
   const loadLeaderboard = useCallback(async (boardKey: string) => {
+    const reqSeq = leaderboardReqSeqRef.current + 1;
+    leaderboardReqSeqRef.current = reqSeq;
     setLeaderboardLoading(true);
-    const data = await fetchLeaderboardFromServer(boardKey, getBeijingDateKey(), profileRef.current.playerId);
+    const data = await fetchLeaderboardFromServer(boardKey, profileRef.current.playerId);
+    if (!mountedRef.current || leaderboardReqSeqRef.current !== reqSeq) return;
     setLeaderboardLoading(false);
     setLeaderboard(data);
   }, []);
 
-  // 启动加载：读本地 Profile、解析卡面 query / storage 热身交接与好友分享 PK 参数
   useLoad((query?: Record<string, string>) => {
     enableShareMenuSafe();
     const saved = readStorageJson<Partial<PlayerProfile>>(PROFILE_STORAGE_KEY);
@@ -392,29 +427,33 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
       audioRef.current?.setEnabled(merged.soundEnabled);
     }
 
-    // 1. 检查好友转发带入的同题 PK 参数（?pkSeed=...&pkScore=...）
+    // 1. 解析好友转发带入的同题 PK 参数（强边界收敛 + 安全解码）
     if (query?.pkSeed) {
-      const seedNum = Number(query.pkSeed);
-      const scoreNum = Math.max(0, Math.round(Number(query.pkScore) || 0));
-      if (Number.isFinite(seedNum) && seedNum > 0) {
+      const rawSeed = Math.floor(Number(query.pkSeed));
+      const seedNum = Number.isFinite(rawSeed) ? Math.max(1, Math.min(262143, rawSeed)) : 0;
+      const rawScore = Math.round(Number(query.pkScore) || 0);
+      const scoreNum = Number.isFinite(rawScore) ? Math.max(0, Math.min(100000, rawScore)) : 0;
+      const rawFam = safeDecodeURIComponent(query.pkFamily, 'all') as ShadeFamilyKey;
+      const pkFamily: ShadeFamilyKey = VALID_FAMILIES.has(rawFam) ? rawFam : 'all';
+      if (seedNum >= 1) {
         setPendingPk({
-          code: `PK${seedNum}`,
           seed: seedNum,
           score: scoreNum,
-          challengerNickname: query.pkName ? decodeURIComponent(query.pkName) : '好友',
-          challengerTierName: query.pkTier ? decodeURIComponent(query.pkTier) : undefined,
+          family: pkFamily,
+          challengerNickname: safeDecodeURIComponent(query.pkName, '好友').slice(0, 20),
+          challengerTierName: query.pkTier ? safeDecodeURIComponent(query.pkTier).slice(0, 20) : undefined,
         });
       }
     }
 
-    // 2. 承接信息流卡面 3 步热身状态（query 优先，storage 兜底，保证点卡内按钮或宿主按钮都连续）
+    // 2. 承接信息流卡面 3 步热身状态（query 优先，storage 兜底）
     if (query?.from === 'card' && query.warmupCorrect !== undefined) {
-      const correctCount = Number(query.warmupCorrect) || 0;
-      const previewTitle = query.previewTitle ? decodeURIComponent(query.previewTitle) : '热身完成';
-      const fam = (query.family as ShadeFamilyKey) || 'all';
-      if (['all', 'tomato', 'crimson', 'rose', 'milktea', 'berry', 'coral'].includes(fam)) {
-        setSelectedFamily(fam);
-      }
+      const rawCorrect = Math.round(Number(query.warmupCorrect) || 0);
+      const correctCount = Math.max(0, Math.min(3, rawCorrect));
+      const previewTitle = safeDecodeURIComponent(query.previewTitle, '热身完成').slice(0, 20);
+      const rawFam = safeDecodeURIComponent(query.family, 'all') as ShadeFamilyKey;
+      const fam: ShadeFamilyKey = VALID_FAMILIES.has(rawFam) ? rawFam : 'all';
+      setSelectedFamily(fam);
       setWarmupBanner({
         dateKey: getBeijingDateKey(),
         correctCount,
@@ -433,27 +472,48 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
 
   useDidHide(() => {
     isHiddenRef.current = true;
+    hiddenAtMsRef.current = Date.now();
     audioRef.current?.stopAll();
     setKeepScreenOnSafe(false);
+    // 切后台挂起未完成的切题定时器，避免后台自动切题
+    if (nextTimerRef.current && pendingNextRef.current) {
+      clearTimeout(nextTimerRef.current);
+      nextTimerRef.current = null;
+      pendingNextRef.current.remainingMs = Math.max(0, pendingNextRef.current.dueAtMs - Date.now());
+    }
   });
 
   useDidShow(() => {
     isHiddenRef.current = false;
+    const now = Date.now();
+    const hiddenDelta = hiddenAtMsRef.current !== null ? Math.max(0, now - hiddenAtMsRef.current) : 0;
+    hiddenAtMsRef.current = null;
+    if (hiddenDelta > 0) {
+      qStartMsRef.current += hiddenDelta;
+    }
+
     const cur = engineRef.current.getSnapshot();
-    if (cur.screen === 'PLAYING') {
-      lastTickMsRef.current = Date.now();
+    if (cur.screen === 'PLAYING' || cur.screen === 'FEEDBACK_BRIEF') {
+      lastTickMsRef.current = now;
       setKeepScreenOnSafe(true);
+      if (pendingNextRef.current && !nextTimerRef.current) {
+        const meta = pendingNextRef.current;
+        scheduleNextTransition(meta.remainingMs, meta.shouldFinish, meta.expectedRunId);
+      }
     }
   });
 
   useUnload(() => {
+    mountedRef.current = false;
     clearAllTimers();
     audioRef.current?.destroy();
     audioRef.current = null;
   });
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       clearAllTimers();
       audioRef.current?.destroy();
       audioRef.current = null;

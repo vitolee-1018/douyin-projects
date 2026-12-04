@@ -4,7 +4,7 @@ import { FastifyAdapter } from '@nestjs/platform-fastify';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, new FastifyAdapter({
-    bodyLimit: 50 * 1024 * 1024,
+    bodyLimit: 256 * 1024,
   }));
   app.enableCors({
     origin: true,

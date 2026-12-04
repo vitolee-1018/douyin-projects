@@ -1,30 +1,12 @@
 /**
  * 抖音小程序落地页通用平台能力适配层（公共模块）
- * 封装：存储、60ms 节流震动、屏幕常亮、剪贴板、Toast、InnerAudioContext 轮询池、Canvas V2 保存相册（microapp-canvas-save-image）
+ * 封装：存储、60ms 节流震动、屏幕常亮、Toast、分享菜单与 InnerAudioContext 轮询池
  */
 import Taro from '@tarojs/taro';
 
 const LOG_TAG = '[dy-microapp-bridge]';
 
 export type VibrateType = 'light' | 'medium' | 'heavy';
-
-export interface AudioPoolItem {
-  ctx: Taro.InnerAudioContext;
-  busy: boolean;
-}
-
-function invokeTaro<T>(
-  start: (success: (value: T) => void, fail: (error: unknown) => void) => unknown,
-): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    try {
-      const returned = start(resolve, reject);
-      Promise.resolve(returned).catch(reject);
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
 
 // =========================================================
 // 1. 本地存储（同步优先，异常安全兜底）
@@ -54,7 +36,7 @@ export function writeStorageJson(key: string, value: unknown): boolean {
 }
 
 // =========================================================
-// 2. 震动反馈（60ms 节流，对齐原版 audio-haptics.js 策略）
+// 2. 震动反馈（60ms 节流）
 // =========================================================
 let lastVibrateAt = 0;
 
@@ -91,16 +73,6 @@ export function showToastSafe(title: string, icon: 'none' | 'success' = 'none'):
   }
 }
 
-export async function copyToClipboard(data: string): Promise<boolean> {
-  try {
-    await invokeTaro((success, fail) => Taro.setClipboardData({ data, success, fail }));
-    return true;
-  } catch (err) {
-    console.error(LOG_TAG, 'copyToClipboard failed:', err);
-    return false;
-  }
-}
-
 export function enableShareMenuSafe(): void {
   try {
     if (typeof Taro.showShareMenu === 'function') {
@@ -112,19 +84,32 @@ export function enableShareMenuSafe(): void {
 }
 
 // =========================================================
-// 3. 轻量短音效播放管理器（InnerAudioContext 轮询池 + 异常静默降级）
+// 3. 轻量短音效播放管理器（InnerAudioContext 轮询池 + onCanplay 就绪播放）
 // =========================================================
 export type SfxKey = 'tap' | 'correct' | 'fever' | 'wrong' | 'finish';
 
+interface AudioSlot {
+  ctx: Taro.InnerAudioContext;
+  ready: boolean;
+  pendingPlay: boolean;
+  played: boolean;
+}
+
 export class MiniappAudioPlayer {
   private enabled = true;
+  private audioOptionConfigured = false;
   private sources: Partial<Record<SfxKey, string>> = {};
-  private pools: Map<SfxKey, Taro.InnerAudioContext[]> = new Map();
+  private pools: Map<SfxKey, AudioSlot[]> = new Map();
   private cursors: Map<SfxKey, number> = new Map();
   private destroyed = false;
 
   constructor(sources: Partial<Record<SfxKey, string>>) {
     this.sources = sources;
+  }
+
+  private ensureAudioOption(): void {
+    if (this.audioOptionConfigured || !this.enabled) return;
+    this.audioOptionConfigured = true;
     try {
       if (typeof (Taro as any).setInnerAudioOption === 'function') {
         void Promise.resolve((Taro as any).setInnerAudioOption({ obeyMuteSwitch: false })).catch(() => undefined);
@@ -151,40 +136,67 @@ export class MiniappAudioPlayer {
     if (!src) return;
     if (typeof Taro.createInnerAudioContext !== 'function') return;
 
+    this.ensureAudioOption();
+
     try {
       let pool = this.pools.get(key);
-      let isFresh = false;
       if (!pool) {
         const poolSize = key === 'correct' || key === 'tap' ? 2 : 1;
         pool = [];
         for (let i = 0; i < poolSize; i += 1) {
           const ctx = Taro.createInnerAudioContext();
-          ctx.src = src;
-          ctx.autoplay = i === 0;
+          const slot: AudioSlot = { ctx, ready: false, pendingPlay: false, played: false };
+          ctx.autoplay = false;
+          ctx.onCanplay(() => {
+            slot.ready = true;
+            if (slot.pendingPlay && this.enabled && !this.destroyed) {
+              slot.pendingPlay = false;
+              slot.played = true;
+              try {
+                ctx.play();
+              } catch {
+                // 忽略异步播放异常
+              }
+            }
+          });
           ctx.onError((e) => {
+            slot.pendingPlay = false;
             console.error(LOG_TAG, `audio(${key}) error:`, e);
           });
-          pool.push(ctx);
+          ctx.src = src;
+          pool.push(slot);
         }
         this.pools.set(key, pool);
         this.cursors.set(key, 0);
-        isFresh = true;
       }
 
       const idx = this.cursors.get(key) || 0;
-      const ctx = pool[idx % pool.length];
+      const slot = pool[idx % pool.length];
       this.cursors.set(key, (idx + 1) % pool.length);
 
-      if (isFresh && idx === 0) {
-        ctx.autoplay = false;
-        return;
+      if (slot.played) {
+        try {
+          slot.ctx.stop();
+        } catch {
+          // 忽略未播放时的 stop 异常
+        }
       }
-      try {
-        ctx.stop();
-      } catch {
-        // 忽略未播放时的 stop 异常
+
+      if (slot.ready) {
+        slot.pendingPlay = false;
+        slot.played = true;
+        slot.ctx.play();
+      } else {
+        // 标记待播并尝试直调 play()；若端侧需等 onCanplay 才可播，由回调兜底触发
+        slot.pendingPlay = true;
+        try {
+          slot.ctx.play();
+          slot.played = true;
+          slot.pendingPlay = false;
+        } catch {
+          // 等待 onCanplay 回调消费 pendingPlay
+        }
       }
-      ctx.play();
     } catch (err) {
       console.error(LOG_TAG, `audio(${key}) play failed:`, err);
     }
@@ -192,11 +204,14 @@ export class MiniappAudioPlayer {
 
   stopAll(): void {
     for (const pool of this.pools.values()) {
-      for (const ctx of pool) {
-        try {
-          ctx.stop();
-        } catch {
-          // 忽略
+      for (const slot of pool) {
+        slot.pendingPlay = false;
+        if (slot.played) {
+          try {
+            slot.ctx.stop();
+          } catch {
+            // 忽略
+          }
         }
       }
     }
@@ -205,10 +220,11 @@ export class MiniappAudioPlayer {
   destroy(): void {
     this.destroyed = true;
     for (const pool of this.pools.values()) {
-      for (const ctx of pool) {
+      for (const slot of pool) {
+        slot.pendingPlay = false;
         try {
-          ctx.stop();
-          ctx.destroy();
+          if (slot.played) slot.ctx.stop();
+          slot.ctx.destroy();
         } catch {
           // 忽略
         }
@@ -216,82 +232,5 @@ export class MiniappAudioPlayer {
     }
     this.pools.clear();
     this.cursors.clear();
-  }
-}
-
-// =========================================================
-// 4. Canvas V2 海报导出并保存相册（遵循官方 microapp-canvas-save-image Flow）
-// =========================================================
-export interface CanvasV2Exportable {
-  toDataURL: (type?: string) => string;
-}
-
-export async function exportCanvasToAlbum(
-  canvas: CanvasV2Exportable,
-): Promise<{ ok: boolean; message: string }> {
-  try {
-    const dataUrl = canvas.toDataURL('image/png');
-    const prefix = 'data:image/png;base64,';
-    if (!dataUrl || !dataUrl.startsWith(prefix) || dataUrl.length <= prefix.length) {
-      return { ok: false, message: '战绩海报生成失败，请重试' };
-    }
-
-    const userDataPath =
-      ((Taro as any).env && (Taro as any).env.USER_DATA_PATH) ||
-      (typeof (globalThis as any).tt !== 'undefined' && (globalThis as any).tt?.env?.USER_DATA_PATH) ||
-      '';
-
-    if (userDataPath && typeof Taro.getFileSystemManager === 'function') {
-      const filePath = `${userDataPath}/lipstick-report-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`;
-      const fs = Taro.getFileSystemManager();
-      let written = false;
-      try {
-        await invokeTaro((success, fail) =>
-          fs.writeFile({
-            filePath,
-            data: dataUrl.slice(prefix.length),
-            encoding: 'base64',
-            success,
-            fail,
-          }),
-        );
-        written = true;
-        await invokeTaro((success, fail) =>
-          Taro.saveImageToPhotosAlbum({
-            filePath,
-            success,
-            fail,
-          }),
-        );
-        console.log(LOG_TAG, 'saveImageToPhotosAlbum success');
-        return { ok: true, message: '战绩海报已保存到相册' };
-      } finally {
-        if (written) {
-          await invokeTaro((success, fail) => fs.unlink({ filePath, success, fail })).catch((err) => {
-            console.error(LOG_TAG, 'cleanup temp poster failed:', err);
-          });
-        }
-      }
-    }
-
-    // Web 预览器降级下载（仅当无小程序文件系统时）
-    if (typeof document !== 'undefined') {
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `lipstick-color-report-${Date.now()}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      return { ok: true, message: '战绩海报已触发下载' };
-    }
-
-    return { ok: false, message: '当前环境暂不支持保存相册，请直接截屏分享' };
-  } catch (err: any) {
-    console.error(LOG_TAG, 'exportCanvasToAlbum failed:', err);
-    const errMsg = String(err?.errMsg || err?.message || '');
-    if (/auth|deny|cancel/i.test(errMsg)) {
-      return { ok: false, message: '未授予相册权限，可在右上角设置开启后重试' };
-    }
-    return { ok: false, message: '保存失败，请稍后重试或直接截屏' };
   }
 }

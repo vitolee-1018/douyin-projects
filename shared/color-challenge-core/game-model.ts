@@ -9,7 +9,6 @@ import {
   computeQuestionScore,
   createQuestionScheduler,
   deltaE2000,
-  encodePkCode,
   estimatePercentile,
   formatDateBadge,
   getBeijingDateKey,
@@ -140,7 +139,7 @@ export class ColorChallengeEngine {
     family?: ShadeFamilyKey;
   }): GameStateSnapshot {
     const mode = params.mode;
-    const family: ShadeFamilyKey = mode === 'endless' ? params.family || 'all' : 'all';
+    const family: ShadeFamilyKey = mode === 'daily' ? 'all' : params.family || 'all';
     const seed =
       typeof params.seed === 'number' && params.seed > 0
         ? params.seed
@@ -201,6 +200,11 @@ export class ColorChallengeEngine {
       pickedOptHex = opt.hex;
       this.state.stats.aTotal += 1;
     } else {
+      const totalCells = q.gridSize * q.gridSize;
+      if (!Number.isInteger(pickedIdx) || pickedIdx < 0 || pickedIdx >= totalCells) {
+        this.state.locked = false;
+        return { snapshot: this.getSnapshot(), outcome: null };
+      }
       isCorrect = pickedIdx === q.oddIndex;
       this.state.stats.bTotal += 1;
     }
@@ -325,9 +329,9 @@ export class ColorChallengeEngine {
     return { snapshot: this.getSnapshot(), finished: false };
   }
 
-  /** 帧更新扣时（对应原版 tickLoop，单帧 dt 硬限幅 <= 0.1s；FEEDBACK_BRIEF 期间不扣表） */
+  /** 帧更新扣时（单帧 dt 硬限幅 <= 0.1s；FEEDBACK_BRIEF 与 locked 切题过渡期间不扣表） */
   tick(dtSec: number): { snapshot: GameStateSnapshot; finished: boolean } {
-    if (this.state.screen !== 'PLAYING') {
+    if (this.state.screen !== 'PLAYING' || this.state.locked) {
       return { snapshot: this.getSnapshot(), finished: false };
     }
     const clampedDt = Math.min(0.1, Math.max(0, dtSec));
@@ -383,7 +387,6 @@ export class ColorChallengeEngine {
     const avgReact = st.totalCorrect > 0 ? (st.reactionSumSec / st.totalCorrect).toFixed(2) : '0.00';
 
     const bTierPrefix = st.minDe !== null && st.minDe < 8 ? '已破地狱微差 · ' : '';
-    const pkCode = this.state.family === 'all' ? encodePkCode(this.state.seed, this.state.score) : '';
     const modeLabel =
       this.state.mode === 'daily'
         ? '今日同题赛'
@@ -409,7 +412,6 @@ export class ColorChallengeEngine {
       summary: `最高连击 ${this.state.maxCombo}x · 平均反应 ${avgReact}s · 答对 ${st.totalCorrect} 题`,
       quote: tier.quote,
       mistakes: st.mistakes.slice(0, 3),
-      pkCode,
       seed: this.state.seed,
       mode: this.state.mode,
       family: this.state.family,

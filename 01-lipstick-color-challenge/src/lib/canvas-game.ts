@@ -1,14 +1,6 @@
 import Taro, { useReady } from "@tarojs/taro"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import type { PointerPoint } from "@/lib/pointer"
-
-export const GAME_ONE_SCREEN_CLASS = "game-one-screen"
-export const GAME_STAGE_CLASS = "game-stage"
-export const GAME_CANVAS_FILL_CLASS = "game-canvas-fill"
-export const GAME_OVERLAY_PASSTHROUGH_CLASS = "game-overlay-pass-through"
-export const GAME_OVERLAY_INTERACTIVE_CLASS = "game-overlay-interactive"
-
 export type CanvasRect = {
   left: number
   top: number
@@ -20,39 +12,24 @@ export type Canvas2DOptions = {
   canvasId: string
   logicalWidth: number
   logicalHeight: number
-  useDisplaySize?: boolean
+  autoInit?: boolean
   pixelRatio?: number
   retryLimit?: number
   retryDelayMs?: number
 }
 
-export function toCanvasPoint(
-  point: PointerPoint,
-  rect: CanvasRect,
-  logicalWidth: number,
-  logicalHeight: number,
-) {
-  return {
-    x: ((point.clientX - rect.left) / rect.width) * logicalWidth,
-    y: ((point.clientY - rect.top) / rect.height) * logicalHeight,
-  }
-}
-
 /**
  * Canvas 2D 初始化通用 Hook。
- *
- * 约定：
- * - 统一使用 Taro.createSelectorQuery，不要使用浏览器 DOM API。
- * - 同时缓存 canvas node、ctx 与 bounding rect，供拖拽坐标换算使用。
- * - selectorQuery 允许有限重试，避免首次渲染时序导致黑屏。
- * - 对应 `#canvasId` 的 Canvas 必须已经挂在树上。本 Hook 在 useReady 自动 init，条件渲染的画布不要依赖这次自动调用；等节点入树后再调用返回的 initCanvas。
+ * - 支持 autoInit 控制（条件渲染画布传 false，避免首屏无效重试闪烁）
+ * - 支持 resetCanvas 清理陈旧节点引用，mountedRef 守卫异步回调
+ * - 按容器实测宽高 × DPR 设置物理像素缓冲区，并使用等比 setTransform(dpr, 0, 0, dpr, 0, 0) 避免拉伸与累乘
  */
 export function useCanvas2D(options: Canvas2DOptions) {
   const {
     canvasId,
     logicalWidth,
     logicalHeight,
-    useDisplaySize = true,
+    autoInit = true,
     pixelRatio,
     retryLimit = 8,
     retryDelayMs = 150,
@@ -66,11 +43,24 @@ export function useCanvas2D(options: Canvas2DOptions) {
     height: logicalHeight,
   })
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = useRef(true)
   const [canvasReady, setCanvasReady] = useState(false)
   const [canvasInitFailed, setCanvasInitFailed] = useState(false)
   const [canvasEpoch, setCanvasEpoch] = useState(0)
 
+  const resetCanvas = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
+    canvasRef.current = null
+    ctxRef.current = null
+    setCanvasReady(false)
+    setCanvasInitFailed(false)
+  }, [])
+
   const initCanvas = useCallback((attempt = 0) => {
+    if (!mountedRef.current) return
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current)
       retryTimerRef.current = null
@@ -79,11 +69,13 @@ export function useCanvas2D(options: Canvas2DOptions) {
     query.select(`#${canvasId}`).fields({ node: true, size: true })
     query.select(`#${canvasId}`).boundingClientRect()
     query.exec((res: any[]) => {
+      if (!mountedRef.current) return
       const canvasInfo = res?.[0]
       const rect = res?.[1]
       const canvas = canvasInfo?.node
 
       const retry = () => {
+        if (!mountedRef.current) return
         if (attempt >= retryLimit) {
           setCanvasInitFailed(true)
           return
@@ -114,23 +106,22 @@ export function useCanvas2D(options: Canvas2DOptions) {
         detectedDpr = 2
       }
       const dpr = pixelRatio ?? Math.min(3, Math.max(1, detectedDpr))
-      const targetWidth = useDisplaySize ? Math.round(displayWidth * dpr) : logicalWidth
-      const targetHeight = useDisplaySize ? Math.round(displayHeight * dpr) : logicalHeight
+      const targetWidth = Math.round(displayWidth * dpr)
+      const targetHeight = Math.round(displayHeight * dpr)
 
+      let resized = false
       if (canvas.width !== targetWidth) {
         canvas.width = targetWidth
+        resized = true
       }
       if (canvas.height !== targetHeight) {
         canvas.height = targetHeight
+        resized = true
       }
-      if (useDisplaySize) {
-        const scaleX = targetWidth / logicalWidth
-        const scaleY = targetHeight / logicalHeight
-        if (typeof ctx.setTransform === "function") {
-          ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
-        } else if (typeof ctx.scale === "function") {
-          ctx.scale(scaleX, scaleY)
-        }
+      if (typeof ctx.setTransform === "function") {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      } else if (resized && typeof ctx.scale === "function") {
+        ctx.scale(dpr, dpr)
       }
       canvasRectRef.current = {
         left: rect?.left || 0,
@@ -142,16 +133,21 @@ export function useCanvas2D(options: Canvas2DOptions) {
       setCanvasReady(true)
       setCanvasEpoch((prev) => prev + 1)
     })
-  }, [canvasId, logicalHeight, logicalWidth, pixelRatio, retryDelayMs, retryLimit, useDisplaySize])
+  }, [canvasId, logicalHeight, logicalWidth, pixelRatio, retryDelayMs, retryLimit])
 
   useReady(() => {
-    initCanvas()
+    if (autoInit) {
+      initCanvas()
+    }
   })
 
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = null
       }
     }
   }, [])
@@ -164,6 +160,7 @@ export function useCanvas2D(options: Canvas2DOptions) {
     canvasEpoch,
     canvasInitFailed,
     initCanvas,
+    resetCanvas,
   }
 }
 

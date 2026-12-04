@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Post, Query } from '@nestjs/common';
 import { AiReviewService, type AiReviewInput } from './ai-review.service';
 import { ColorChallengeService, type SubmitRunInput } from './color-challenge.service';
 
@@ -11,33 +11,31 @@ export class ColorChallengeController {
 
   @Post('run-submit')
   @HttpCode(200)
-  submitRun(@Body() body: SubmitRunInput) {
-    return this.challengeService.submitRun(body);
+  submitRun(
+    @Body() body: SubmitRunInput,
+    @Headers('x-tt-openid') openId?: string,
+  ) {
+    return this.challengeService.submitRun(body, openId);
   }
 
   @Get('leaderboard')
   @HttpCode(200)
   getLeaderboard(
     @Query('boardKey') boardKey = 'daily',
-    @Query('dateKey') dateKey = '',
     @Query('playerId') playerId = '',
+    @Headers('x-tt-openid') openId?: string,
   ) {
-    return this.challengeService.getLeaderboard(boardKey, dateKey, playerId);
-  }
-
-  @Get('pk/:code')
-  @HttpCode(200)
-  getPkChallenge(@Param('code') code: string) {
-    return this.challengeService.getPkChallenge(code);
+    return this.challengeService.getLeaderboard(boardKey, openId || playerId);
   }
 
   @Post('ai-review')
   @HttpCode(200)
   async generateAiReview(
     @Body() body: AiReviewInput,
+    @Headers('x-tt-openid') openId?: string,
     @Headers('x-dy-delegatetoken') delegateToken?: string,
     @Headers('x-tt-logid') logid?: string,
   ) {
-    return this.aiReviewService.generateEditorReview(body, delegateToken, logid);
+    return this.aiReviewService.generateEditorReview(body, openId, delegateToken, logid);
   }
 }

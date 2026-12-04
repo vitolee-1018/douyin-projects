@@ -50,12 +50,6 @@ export interface LabColor {
   b: number;
 }
 
-export interface PkCodeDecoded {
-  code: string;
-  seed: number;
-  challengerScore: number;
-}
-
 export interface LipstickOption {
   id: string;
   code: string;
@@ -122,11 +116,10 @@ export interface GameStats {
 }
 
 export interface PkTarget {
-  code: string;
   score: number;
   challengerNickname?: string;
   challengerTierName?: string;
-  challengerMistakes?: MistakeItem[];
+  family?: ShadeFamilyKey;
 }
 
 export interface PlayerProfile {
@@ -164,7 +157,6 @@ export interface ResultReport {
   quote: string;
   aiReview?: string;
   mistakes: MistakeItem[];
-  pkCode: string;
   seed: number;
   mode: GameMode;
   family: ShadeFamilyKey;

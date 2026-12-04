@@ -1,11 +1,9 @@
 /**
- * 落地页服务端接口封装（统一走 @/network，所有异常均有兜底不阻塞主流程）
- * 支撑路线 1：全服日榜/专场榜、真人异步 PK 战书、全网口红翻车率统计、AI 时尚主编毒舌诊断
+ * 《30秒口红色感挑战》落地页服务端通信层
+ * 统一经模板 Network.request 访问开放域 NestJS 接口，全部调用内置异常静默降级，确保弱网/离线不阻塞游玩。
  */
 import { Network } from '@/network';
 import type { GameMode, MistakeItem, ShadeFamilyKey } from '@/core';
-
-const LOG_TAG = '[color-challenge-api]';
 
 export interface LeaderboardEntry {
   rank: number;
@@ -23,7 +21,7 @@ export interface LeaderboardResponse {
   list: LeaderboardEntry[];
   myRank: number | null;
   totalPlayers: number;
-  storageMode?: string;
+  storageMode: string;
 }
 
 export interface ShadeFailStatItem {
@@ -33,33 +31,13 @@ export interface ShadeFailStatItem {
   confusedName: string;
 }
 
-export interface PkChallengeDetail {
-  ok: boolean;
-  pkCode: string;
-  seed: number;
-  creatorNickname: string;
-  creatorScore: number;
-  creatorTierName: string;
-  creatorMistakes: MistakeItem[];
-  playCount: number;
-  beatCount: number;
-}
-
 export interface SubmitRunPayload {
   playerId: string;
-  nickname: string;
   mode: GameMode;
   family: ShadeFamilyKey;
-  dateKey: string;
-  seed: number;
   score: number;
   maxCombo: number;
   correctCount: number;
-  tierLevel: number;
-  tierName: string;
-  pkCode: string;
-  targetPkCode?: string;
-  mistakes: MistakeItem[];
   shadeEvents: Array<{ shadeId: string; correct: boolean; confusedShadeId?: string }>;
 }
 
@@ -70,91 +48,67 @@ export interface SubmitRunResult {
   topFailShades: ShadeFailStatItem[];
 }
 
+export interface AiReviewPayload {
+  score: number;
+  correctCount: number;
+  maxCombo: number;
+  avgReact: string;
+  modeLabel: string;
+  mistakes: MistakeItem[];
+}
+
 export async function submitRunToServer(payload: SubmitRunPayload): Promise<SubmitRunResult | null> {
   try {
     const res = await Network.request({
       url: '/api/color-challenge/run-submit',
       method: 'POST',
       data: payload,
-      timeout: 8000,
+      timeout: 6000,
     });
-    const data = res?.data as SubmitRunResult | undefined;
-    if (data && data.ok) {
-      console.log(LOG_TAG, 'run-submit ok, myRank=', data.myRank);
-      return data;
-    }
+    const body = res?.data as SubmitRunResult | undefined;
+    if (body && body.ok) return body;
     return null;
   } catch (err) {
-    console.error(LOG_TAG, 'run-submit failed (fallback to local):', err);
+    console.error('[color-challenge-api] submitRun failed (fallback to local):', err);
     return null;
   }
 }
 
 export async function fetchLeaderboardFromServer(
   boardKey: string,
-  dateKey: string,
   playerId: string,
 ): Promise<LeaderboardResponse | null> {
   try {
-    const qs = `boardKey=${encodeURIComponent(boardKey)}&dateKey=${encodeURIComponent(dateKey)}&playerId=${encodeURIComponent(playerId)}`;
+    const q = `boardKey=${encodeURIComponent(boardKey)}&playerId=${encodeURIComponent(playerId)}`;
     const res = await Network.request({
-      url: `/api/color-challenge/leaderboard?${qs}`,
-      method: 'GET',
-      timeout: 6000,
-    });
-    const data = res?.data as LeaderboardResponse | undefined;
-    if (data && data.ok) {
-      return data;
-    }
-    return null;
-  } catch (err) {
-    console.error(LOG_TAG, 'fetchLeaderboard failed:', err);
-    return null;
-  }
-}
-
-export async function fetchPkChallengeFromServer(pkCode: string): Promise<PkChallengeDetail | null> {
-  try {
-    const res = await Network.request({
-      url: `/api/color-challenge/pk/${encodeURIComponent(pkCode)}`,
+      url: `/api/color-challenge/leaderboard?${q}`,
       method: 'GET',
       timeout: 5000,
     });
-    const data = res?.data as PkChallengeDetail | undefined;
-    if (data && data.ok) {
-      return data;
-    }
+    const body = res?.data as LeaderboardResponse | undefined;
+    if (body && body.ok) return body;
     return null;
   } catch (err) {
-    console.error(LOG_TAG, 'fetchPkChallenge failed:', err);
+    console.error('[color-challenge-api] fetchLeaderboard failed:', err);
     return null;
   }
 }
 
-export async function fetchAiEditorReview(payload: {
-  score: number;
-  tierName: string;
-  correctCount: number;
-  maxCombo: number;
-  avgReact: string;
-  modeLabel: string;
-  mistakes: MistakeItem[];
-}): Promise<string | null> {
+export async function fetchAiEditorReview(payload: AiReviewPayload): Promise<string | null> {
   try {
     const res = await Network.request({
       url: '/api/color-challenge/ai-review',
       method: 'POST',
       data: payload,
-      timeout: 12000,
+      timeout: 10000,
     });
-    const data = res?.data as { ok?: boolean; review?: string; source?: string } | undefined;
-    if (data && data.ok && typeof data.review === 'string' && data.review.trim()) {
-      console.log(LOG_TAG, 'ai-review ok, source=', data.source);
-      return data.review.trim();
+    const body = res?.data as { ok?: boolean; review?: string } | undefined;
+    if (body && body.ok && typeof body.review === 'string' && body.review.trim().length > 0) {
+      return body.review.trim();
     }
     return null;
   } catch (err) {
-    console.error(LOG_TAG, 'ai-review failed (fallback to static quote):', err);
+    console.error('[color-challenge-api] fetchAiEditorReview failed (fallback to static quote):', err);
     return null;
   }
 }
