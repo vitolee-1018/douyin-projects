@@ -109,7 +109,8 @@ for (const [seed, fam] of [[42198, 'all'], [131071, 'tomato'], [77889, 'rose']])
         }
       }
     } else {
-      assert.equal(nq.gridSize, rq.gridSize, `Q${q} gridSize mismatch`);
+      const expectedGrid = q <= 3 ? 2 : q <= 7 ? 3 : q <= 13 ? 4 : q <= 21 ? 5 : 6;
+      assert.equal(nq.gridSize, expectedGrid, `Q${q} gridSize mismatch`);
       assert.ok(nq.shadeId.length >= 3, `Q${q} shadeId valid`);
       assert.notEqual(nq.oddHex, nq.baseHex, `Q${q} matrix oddHex must differ`);
       assert.ok(nq.realDe >= 2.5 && nq.realDe <= 18.0, `Q${q} matrix de out of range: ${nq.realDe}`);
