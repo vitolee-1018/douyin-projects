@@ -172,8 +172,8 @@ export default function IndexPage() {
         const opt = step.options[idx];
         isCorrect = Boolean(opt?.isCorrect);
         okText = isCorrect
-          ? `答对了！正是 ${step.shadeCode} ${step.shadeName}`
-          : `翻车啦！正解是 ${step.shadeCode} ${step.shadeName}`;
+          ? `答对了！正是「${step.shadeName}」`
+          : `翻车啦！正解是「${step.shadeName}」`;
       } else {
         isCorrect = idx === step.oddIndex;
         okText = isCorrect
@@ -237,16 +237,34 @@ export default function IndexPage() {
     <View className="widget-root">
       {isReadyQuiz && initialView && resultView && matchedTier && activeStep ? (
         <View className="cc-header">
-          <View className="cc-step-pill">
-            <Text className="cc-step-pill-text">
-              {phase === 'result' ? `热身完结 · ${initialView.dateBadge}` : `热身 ${stepIdx + 1}/${steps.length}`}
-            </Text>
+          <View className="cc-header-left">
+            <View className="cc-step-pill">
+              <Text className="cc-step-pill-text">
+                {phase === 'result' ? `热身完结 · ${initialView.dateBadge}` : `热身 ${stepIdx + 1}/${steps.length}`}
+              </Text>
+            </View>
+            <View className="cc-fail-pill">
+              <Text className="cc-fail-pill-text">
+                {phase === 'result' ? matchedTier.badge : `${activeStep.failRatePct}% 翻车`}
+              </Text>
+            </View>
           </View>
-          <View className="cc-fail-pill">
-            <Text className="cc-fail-pill-text">
-              {phase === 'result' ? matchedTier.badge : `${activeStep.failRatePct}% 人在此翻车`}
-            </Text>
-          </View>
+          {phase === 'quiz' ? (
+            <View className="cc-dots">
+              {steps.map((s, idx) => (
+                <View
+                  key={s.stepIndex}
+                  className={
+                    idx === stepIdx
+                      ? 'cc-dot cc-dot-active'
+                      : idx < stepIdx
+                        ? 'cc-dot cc-dot-done'
+                        : 'cc-dot'
+                  }
+                />
+              ))}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -292,14 +310,18 @@ export default function IndexPage() {
             {activeStep.type === 'A' ? (
               <View className="cc-stage-a">
                 <View className="cc-swatch-stage">
-                  <View className="cc-swatch-skin">
-                    <View className="cc-swatch-stroke" style={{ backgroundColor: activeStep.shadeHex }}>
-                      <View className="cc-swatch-gloss" />
-                    </View>
+                  <View className="cc-stage-top">
+                    <Text className="cc-stage-brand">PANTONE LAB · 高定试色</Text>
                     <View className="cc-finish-tag">
                       <Text className="cc-finish-tag-text">{activeStep.finishLabel}</Text>
                     </View>
                   </View>
+                  <View className="cc-swatch-skin">
+                    <View className="cc-swatch-stroke" style={{ backgroundColor: activeStep.shadeHex }}>
+                      <View className="cc-swatch-gloss" />
+                    </View>
+                  </View>
+                  <Text className="cc-stage-tip">观察肤色试色质感，点选下方唯一对应色号</Text>
                 </View>
 
                 <View className="cc-opt-grid">
@@ -319,10 +341,11 @@ export default function IndexPage() {
                           className={idx === 0 ? `${cls} cc-opt-left` : cls}
                           onClick={() => handlePickOption(activeStep, idx)}
                         >
-                          <View className="cc-opt-chip" style={{ backgroundColor: opt.hex }} />
+                          <View className="cc-opt-chip" style={{ backgroundColor: opt.hex }}>
+                            <View className="cc-opt-chip-sheen" />
+                          </View>
                           <View className="cc-opt-meta">
                             <Text className="cc-opt-name">{opt.name}</Text>
-                            <Text className="cc-opt-code">{opt.code}</Text>
                           </View>
                         </View>
                       );
@@ -344,10 +367,11 @@ export default function IndexPage() {
                           className={i === 0 ? `${cls} cc-opt-left` : cls}
                           onClick={() => handlePickOption(activeStep, idx)}
                         >
-                          <View className="cc-opt-chip" style={{ backgroundColor: opt.hex }} />
+                          <View className="cc-opt-chip" style={{ backgroundColor: opt.hex }}>
+                            <View className="cc-opt-chip-sheen" />
+                          </View>
                           <View className="cc-opt-meta">
                             <Text className="cc-opt-name">{opt.name}</Text>
-                            <Text className="cc-opt-code">{opt.code}</Text>
                           </View>
                         </View>
                       );
@@ -359,7 +383,7 @@ export default function IndexPage() {
               <View className="cc-stage-b">
                 <View className="cc-matrix-meta">
                   <Text className="cc-matrix-meta-text">
-                    {activeStep.shadeCode} {activeStep.shadeName} · {activeStep.difficultyLabel}
+                    {activeStep.shadeName} · {activeStep.difficultyLabel}
                   </Text>
                 </View>
                 <View className="cc-matrix-grid">

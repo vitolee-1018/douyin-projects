@@ -53,9 +53,41 @@
   display: flex;
   flex-direction: row;
   align-items: center;
+  justify-content: space-between;
   width: 100%;
   flex: 0 0 auto;
-  margin-bottom: 1.6vh;
+  margin-bottom: 1.4vh;
+}
+
+.cc-header-left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 0 1 auto;
+}
+
+.cc-dots {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.cc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  margin-left: 5px;
+}
+
+.cc-dot-done {
+  background: rgba(248, 223, 163, 0.65);
+}
+
+.cc-dot-active {
+  width: 16px;
+  background: #f8dfa3;
 }
 
 .cc-step-pill {
@@ -64,7 +96,7 @@
   justify-content: center;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.2);
   flex: 0 0 auto;
   margin-right: 8px;
@@ -72,9 +104,9 @@
 
 .cc-step-pill-text {
   color: #ffffff;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 15px;
 }
 
 .cc-fail-pill {
@@ -82,16 +114,16 @@
   align-items: center;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(198, 155, 83, 0.24);
-  border: 1px solid rgba(240, 207, 133, 0.45);
+  background: rgba(198, 155, 83, 0.22);
+  border: 1px solid rgba(240, 207, 133, 0.42);
   flex: 0 1 auto;
 }
 
 .cc-fail-pill-text {
   color: #f8dfa3;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 16px;
+  line-height: 15px;
 }
 
 /* 答题主区 */
@@ -105,14 +137,14 @@
 
 .cc-prompt-text {
   color: #ffffff;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 22px;
-  margin-bottom: 1.8vh;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 23px;
+  margin-bottom: 1.6vh;
   flex: 0 0 auto;
 }
 
-/* 题型 A：高定肤色试色台 + 2×2 膏体选项 */
+/* 题型 A：深酒红香槟高定试色台（主视觉焦点） + 紧凑 2×2 膏体选项 */
 .cc-stage-a {
   display: flex;
   flex-direction: column;
@@ -122,11 +154,35 @@
 }
 
 .cc-swatch-stage {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 12px 14px;
+  margin-bottom: 1.6vh;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(255, 240, 232, 0.14) 0%, rgba(28, 10, 14, 0.34) 100%);
+  border: 1px solid rgba(248, 223, 163, 0.28);
+}
+
+.cc-stage-top {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
   flex: 0 0 auto;
-  margin-bottom: 2vh;
+}
+
+.cc-stage-brand {
+  color: rgba(248, 223, 163, 0.85);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+  letter-spacing: 1px;
 }
 
 .cc-swatch-skin {
@@ -136,11 +192,15 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 16vh;
+  flex: 1 1 0;
+  min-height: 72px;
+  margin-top: 10px;
+  margin-bottom: 10px;
   padding: 10px 14px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #f8e8da 0%, #f1d8c5 55%, #e8c8b0 100%);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: linear-gradient(135deg, #f3dfd0 0%, #ead0be 58%, #e0bfa9 100%);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow: 0 6px 18px rgba(18, 6, 9, 0.24);
 }
 
 .cc-swatch-stroke {
@@ -148,32 +208,41 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  width: 78%;
-  height: 44px;
-  padding: 8px 14px;
-  border-radius: 22px;
-  box-shadow: 0 4px 12px rgba(29, 25, 23, 0.22);
+  width: 82%;
+  height: 46px;
+  padding: 8px 16px;
+  border-radius: 24px;
+  box-shadow: 0 6px 14px rgba(29, 25, 23, 0.26);
 }
 
 .cc-swatch-gloss {
-  width: 68%;
+  width: 64%;
   height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.46);
+}
+
+.cc-stage-tip {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 15px;
+  text-align: center;
+  flex: 0 0 auto;
 }
 
 .cc-finish-tag {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 8px;
-  padding: 2px 10px;
+  padding: 2px 9px;
   border-radius: 999px;
-  background: rgba(29, 25, 23, 0.72);
+  background: rgba(29, 25, 23, 0.56);
+  border: 1px solid rgba(248, 223, 163, 0.35);
 }
 
 .cc-finish-tag-text {
-  color: #f8e8da;
+  color: #f8dfa3;
   font-size: 11px;
   font-weight: 500;
   line-height: 15px;
@@ -183,16 +252,14 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 0 0 auto;
 }
 
 .cc-opt-row {
   display: flex;
   flex-direction: row;
   width: 100%;
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 0 0 auto;
 }
 
 .cc-opt-row-bottom {
@@ -206,10 +273,11 @@
   align-items: center;
   flex: 1 1 0;
   min-width: 0;
+  height: 58px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.12);
-  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .cc-opt-left {
@@ -217,43 +285,50 @@
 }
 
 .cc-opt-ok {
-  background: rgba(19, 193, 90, 0.26);
+  background: rgba(19, 193, 90, 0.28);
   border: 1.5px solid #3ce081;
 }
 
 .cc-opt-err {
-  background: rgba(254, 44, 85, 0.26);
+  background: rgba(254, 44, 85, 0.28);
   border: 1.5px solid #ff6b86;
 }
 
 .cc-opt-chip {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 36px;
+  height: 36px;
+  padding: 4px 5px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 3px 8px rgba(18, 6, 9, 0.25);
   flex: 0 0 auto;
-  margin-right: 8px;
+  margin-right: 10px;
+}
+
+.cc-opt-chip-sheen {
+  width: 65%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .cc-opt-meta {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   flex: 1 1 0;
   min-width: 0;
 }
 
 .cc-opt-name {
   color: #ffffff;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 18px;
-}
-
-.cc-opt-code {
-  color: rgba(255, 255, 255, 0.65);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 14px;
+  line-height: 20px;
 }
 
 /* 题型 B：3×3 姐妹色矩阵 */

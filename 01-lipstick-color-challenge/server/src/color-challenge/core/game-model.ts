@@ -295,7 +295,7 @@ export class ColorChallengeEngine {
 
     const feedbackText =
       q.type === 'A'
-        ? `正确答案：${q.target.code} ${q.target.name}`
+        ? `正确答案：${q.target.name}`
         : '真正不一样的那支已用金框标出';
 
     return {
@@ -498,7 +498,7 @@ export function buildDailyCardWarmupPack(
     {
       stepIndex: 0,
       type: 'A',
-      prompt: '第 1 题 · 猜猜这支高人气试色是哪支？',
+      prompt: '猜猜这支高人气试色是哪支？',
       shade: q1.target,
       finishLabel: FINISH_LABELS[q1.target.finish],
       failRatePct: f1.failRatePct,
@@ -514,7 +514,7 @@ export function buildDailyCardWarmupPack(
     {
       stepIndex: 1,
       type: 'A',
-      prompt: '第 2 题 · 姐妹色进阶，别被质地骗了！',
+      prompt: '姐妹色进阶，别被质地骗了！',
       shade: q3.target,
       finishLabel: FINISH_LABELS[q3.target.finish],
       failRatePct: f2.failRatePct,
@@ -530,7 +530,7 @@ export function buildDailyCardWarmupPack(
     {
       stepIndex: 2,
       type: 'B',
-      prompt: `第 3 题 · 找出这盘「${q4.shadeName}」里唯一不同的一支`,
+      prompt: `找出「${q4.shadeName}」中唯一不同的一支`,
       shadeId: q4.shadeId,
       shadeCode: q4.shadeCode,
       shadeName: q4.shadeName,

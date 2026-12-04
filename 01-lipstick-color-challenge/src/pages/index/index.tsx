@@ -215,7 +215,7 @@ export default function IndexPage() {
                 <View className="flex flex-row items-center justify-between">
                   <Text className="text-xs font-semibold text-stone-500">高定试色预览 · 60 支真实色号</Text>
                   <Text className="text-xs font-medium text-rose-700">
-                    {previewShade.code} {previewShade.name} · {FINISH_LABELS[previewShade.finish]}
+                    {previewShade.name} · {FINISH_LABELS[previewShade.finish]}
                   </Text>
                 </View>
 
@@ -562,10 +562,7 @@ export default function IndexPage() {
                         />
                         <View className="flex flex-col flex-1 overflow-hidden">
                           <Text className="text-sm font-bold text-stone-900 truncate">
-                            {snapshot.currentQ?.type === 'A' && snapshot.currentQ.hideNames ? opt.code : opt.name}
-                          </Text>
-                          <Text className="text-xs text-stone-500">
-                            {snapshot.currentQ?.type === 'A' && snapshot.currentQ.hideNames ? '盲测色号' : opt.code}
+                            {snapshot.currentQ?.type === 'A' && snapshot.currentQ.hideNames ? '盲测色号' : opt.name}
                           </Text>
                         </View>
                       </View>
@@ -577,7 +574,7 @@ export default function IndexPage() {
               <View className="flex flex-col items-center gap-3">
                 <View className="flex flex-row items-center gap-2">
                   <Text className="text-xs font-semibold text-stone-600">
-                    {snapshot.currentQ.shadeCode} {snapshot.currentQ.shadeName} · {snapshot.currentQ.gridSize}×
+                    {snapshot.currentQ.shadeName} · {snapshot.currentQ.gridSize}×
                     {snapshot.currentQ.gridSize}
                   </Text>
                   <View className="px-2 py-0.5 rounded-full bg-amber-100">
@@ -755,7 +752,7 @@ export default function IndexPage() {
                       const shade = LIPSTICK_SHADES.find((s) => s.id === item.shadeId);
                       return (
                         <Text key={item.shadeId} className="text-xs text-rose-800">
-                          · {shade ? `${shade.code} ${shade.name}` : item.shadeId}：全网 {item.failRatePct}% 翻车（易混「
+                          · {shade ? shade.name : item.shadeId}：全网 {item.failRatePct}% 翻车（易混「
                           {item.confusedName}」）
                         </Text>
                       );
@@ -829,7 +826,7 @@ export default function IndexPage() {
                 />
                 <View className="flex flex-col">
                   <Text className="text-sm font-bold text-stone-900">
-                    {collectionSelectedShade.code} {collectionSelectedShade.name}
+                    {collectionSelectedShade.name}
                   </Text>
                   <Text className="text-xs text-stone-500">
                     {FINISH_LABELS[collectionSelectedShade.finish]} · {collectionSelectedShade.tag}
