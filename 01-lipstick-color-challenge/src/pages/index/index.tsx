@@ -11,8 +11,7 @@ import { useShareAppMessage } from '@tarojs/taro';
 import { CustomNavSpace } from '@/components/custom-nav-space';
 import { UiButton } from '@/components/ui/button';
 import { useCanvas2D } from '@/lib/canvas-game';
-import { exportCanvasToAlbum, showToastSafe } from '@/lib/dy-microapp-bridge';
-import { drawLipstickSwatch, drawResultPoster } from '@/lib/swatch-canvas';
+import { drawLipstickSwatch } from '@/lib/swatch-canvas';
 import { useColorGame } from '@/hooks/use-color-game';
 import {
   FINISH_LABELS,
@@ -52,7 +51,6 @@ export default function IndexPage() {
   const [collectionSelectedId, setCollectionSelectedId] = useState<string | null>(null);
   const [rankModalOpen, setRankModalOpen] = useState(false);
   const [rankBoard, setRankBoard] = useState<'daily' | 'all'>('daily');
-  const [savingPoster, setSavingPoster] = useState(false);
 
   const dateKey = useMemo(() => getBeijingDateKey(), []);
   const dateBadge = useMemo(() => formatDateBadge(dateKey), [dateKey]);
@@ -79,18 +77,6 @@ export default function IndexPage() {
     canvasId: 'play-swatch-canvas',
     logicalWidth: 320,
     logicalHeight: 140,
-  });
-
-  const {
-    initCanvas: initPosterCanvas,
-    canvasRef: posterCanvasRef,
-    ctxRef: posterCtxRef,
-  } = useCanvas2D({
-    canvasId: 'result-poster-canvas',
-    logicalWidth: 900,
-    logicalHeight: 1200,
-    useDisplaySize: false,
-    pixelRatio: 1,
   });
 
   useEffect(() => {
@@ -123,12 +109,6 @@ export default function IndexPage() {
     }
   }, [snapshot.screen, snapshot.runId, snapshot.currentQ, playCanvasReady, playCanvasEpoch, playCtxRef]);
 
-  useEffect(() => {
-    if (snapshot.screen === 'RESULT') {
-      initPosterCanvas();
-    }
-  }, [snapshot.screen, initPosterCanvas]);
-
   useShareAppMessage(() => {
     const rep = snapshot.lastReport;
     if (rep) {
@@ -144,29 +124,6 @@ export default function IndexPage() {
       path: '/pages/index/index',
     };
   });
-
-  const handleSavePoster = useCallback(async () => {
-    const rep = snapshot.lastReport;
-    if (!rep || savingPoster) return;
-    setSavingPoster(true);
-    try {
-      if (!posterCtxRef.current || !posterCanvasRef.current) {
-        initPosterCanvas();
-        await new Promise((resolve) => setTimeout(resolve, 200));
-      }
-      const ctx = posterCtxRef.current;
-      const canvas = posterCanvasRef.current;
-      if (!ctx || !canvas) {
-        showToastSafe('海报画布初始化中，请稍后再试');
-        return;
-      }
-      drawResultPoster(ctx, rep, game.aiReviewText || undefined, 900, 1200);
-      const res = await exportCanvasToAlbum(canvas);
-      showToastSafe(res.message, res.ok ? 'success' : 'none');
-    } finally {
-      setSavingPoster(false);
-    }
-  }, [game.aiReviewText, initPosterCanvas, posterCanvasRef, posterCtxRef, savingPoster, snapshot.lastReport]);
 
   const openLeaderboardModal = useCallback(
     (board: 'daily' | 'all') => {
@@ -322,6 +279,7 @@ export default function IndexPage() {
                             : 'px-2.5 py-1 rounded-full bg-stone-100 flex flex-row items-center gap-1'
                         }
                         onClick={() => {
+                          game.playTapFeedback();
                           game.setSelectedFamily(fam.key);
                           const first = getShadesByFamily(fam.key)[0];
                           if (first) setPreviewShade(first);
@@ -808,33 +766,23 @@ export default function IndexPage() {
             </View>
 
             <View className="flex flex-col gap-2.5">
-              <View className="flex flex-row gap-2.5">
-                <View
-                  className="flex-1 py-3 rounded-xl bg-rose-700 flex items-center justify-center"
-                  onClick={() => void handleSavePoster()}
-                >
-                  <Text className="text-sm font-bold text-white">
-                    {savingPoster ? '海报生成中…' : '保存 3:4 战绩图'}
-                  </Text>
-                </View>
-                <UiButton
-                  openType="share"
-                  className="flex-1 py-3 rounded-xl bg-stone-900 text-sm font-bold text-white leading-none flex items-center justify-center m-0"
-                >
-                  转发好友同题 PK
-                </UiButton>
-              </View>
+              <UiButton
+                openType="share"
+                className="w-full py-3.5 rounded-xl bg-rose-700 text-base font-bold text-white leading-none flex items-center justify-center m-0 shadow-sm"
+              >
+                转发好友同题 PK
+              </UiButton>
 
               <View className="flex flex-row gap-2.5">
                 <View
-                  className="flex-1 py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center"
+                  className="flex-1 py-3 rounded-xl bg-stone-900 flex items-center justify-center"
                   onClick={() =>
                     game.startGame(report.mode === 'daily' ? 'daily' : 'endless', {
                       family: report.family,
                     })
                   }
                 >
-                  <Text className="text-sm font-semibold text-stone-800">再来一局</Text>
+                  <Text className="text-sm font-bold text-white">再来一局</Text>
                 </View>
                 <View
                   className="flex-1 py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center"
@@ -849,15 +797,6 @@ export default function IndexPage() {
                   <Text className="text-sm font-semibold text-stone-800">回首页</Text>
                 </View>
               </View>
-            </View>
-
-            <View className="fixed left-full top-0 w-72 h-96 opacity-0 pointer-events-none">
-              <Canvas
-                id="result-poster-canvas"
-                canvasId="result-poster-canvas"
-                type="2d"
-                className="w-full h-full"
-              />
             </View>
           </View>
         </ScrollView>

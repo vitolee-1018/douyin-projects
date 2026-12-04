@@ -160,7 +160,7 @@ export class MiniappAudioPlayer {
         for (let i = 0; i < poolSize; i += 1) {
           const ctx = Taro.createInnerAudioContext();
           ctx.src = src;
-          ctx.autoplay = false;
+          ctx.autoplay = i === 0;
           ctx.onError((e) => {
             console.error(LOG_TAG, `audio(${key}) error:`, e);
           });
@@ -175,12 +175,14 @@ export class MiniappAudioPlayer {
       const ctx = pool[idx % pool.length];
       this.cursors.set(key, (idx + 1) % pool.length);
 
-      if (!isFresh) {
-        try {
-          ctx.stop();
-        } catch {
-          // 忽略未播放时的 stop 异常
-        }
+      if (isFresh && idx === 0) {
+        ctx.autoplay = false;
+        return;
+      }
+      try {
+        ctx.stop();
+      } catch {
+        // 忽略未播放时的 stop 异常
       }
       ctx.play();
     } catch (err) {

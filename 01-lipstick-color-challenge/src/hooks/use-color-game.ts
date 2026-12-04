@@ -364,6 +364,11 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     showToastSafe(nextEnabled ? '已开启音效' : '已关闭音效');
   }, [ensureAudio, persistProfile]);
 
+  const playTapFeedback = useCallback(() => {
+    ensureAudio().play('tap');
+    vibrateShortSafe('light');
+  }, [ensureAudio]);
+
   const acceptSharePk = useCallback(() => {
     if (!pendingPk) return;
     startGame('pk', { seed: pendingPk.seed, pkTarget: pendingPk });
@@ -479,6 +484,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     handleSelectAnswer,
     quitToHome,
     toggleSound,
+    playTapFeedback,
     acceptSharePk,
     loadLeaderboard,
   };
