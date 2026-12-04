@@ -33,6 +33,10 @@ export function drawLipstickSwatch(
   H = 140,
 ): void {
   const rng = createMulberry32((seedVal || 101) >>> 0);
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) {
+    (ctx as CanvasRenderingContext2D & { imageSmoothingQuality: string }).imageSmoothingQuality = 'high';
+  }
   ctx.clearRect(0, 0, W, H);
 
   // 1. 柔暖肤色手臂试色卡底衬
@@ -411,28 +415,21 @@ export function drawResultPoster(
     }
   }
 
-  // 3.7 同题挑战码区域
-  if (report.pkCode) {
-    const pkBoxH = 98;
-    const pkBoxY = Math.min(Math.max(curY + 8, cardY + cardH - pkBoxH - 28), cardY + cardH - pkBoxH - 18);
-    drawRoundedRect(ctx, bodyX, pkBoxY, bodyW, pkBoxH, 16);
-    ctx.fillStyle = '#FAF7F4';
-    ctx.fill();
-    ctx.strokeStyle = '#D6C7B8';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+  // 3.7 好友转发 PK 引导区
+  const pkBoxH = 80;
+  const pkBoxY = Math.min(Math.max(curY + 8, cardY + cardH - pkBoxH - 28), cardY + cardH - pkBoxH - 18);
+  drawRoundedRect(ctx, bodyX, pkBoxY, bodyW, pkBoxH, 16);
+  ctx.fillStyle = '#FAF7F4';
+  ctx.fill();
+  ctx.strokeStyle = '#D6C7B8';
+  ctx.lineWidth = 2;
+  ctx.stroke();
 
-    ctx.fillStyle = '#73665E';
-    ctx.font = '19px sans-serif';
-    const pkHint = '打开《30秒口红色感挑战》输入同题挑战码 PK';
-    const pkHintW = ctx.measureText(pkHint).width;
-    ctx.fillText(pkHint, bodyX + (bodyW - pkHintW) / 2, pkBoxY + 34);
-
-    ctx.fillStyle = '#1D1917';
-    ctx.font = 'bold 38px Georgia, serif';
-    const codeW = ctx.measureText(report.pkCode).width;
-    ctx.fillText(report.pkCode, bodyX + (bodyW - codeW) / 2, pkBoxY + 78);
-  }
+  ctx.fillStyle = '#1D1917';
+  ctx.font = 'bold 22px sans-serif';
+  const pkHint = '转发好友即可开启 100% 同题 30 秒 PK';
+  const pkHintW = ctx.measureText(pkHint).width;
+  ctx.fillText(pkHint, bodyX + (bodyW - pkHintW) / 2, pkBoxY + 48);
   ctx.restore();
 
   // 4. 页脚引导

@@ -125,6 +125,13 @@ export class MiniappAudioPlayer {
 
   constructor(sources: Partial<Record<SfxKey, string>>) {
     this.sources = sources;
+    try {
+      if (typeof (Taro as any).setInnerAudioOption === 'function') {
+        void Promise.resolve((Taro as any).setInnerAudioOption({ obeyMuteSwitch: false })).catch(() => undefined);
+      }
+    } catch {
+      // 静默降级
+    }
   }
 
   setEnabled(next: boolean): void {
@@ -146,6 +153,7 @@ export class MiniappAudioPlayer {
 
     try {
       let pool = this.pools.get(key);
+      let isFresh = false;
       if (!pool) {
         const poolSize = key === 'correct' || key === 'tap' ? 2 : 1;
         pool = [];
@@ -160,18 +168,20 @@ export class MiniappAudioPlayer {
         }
         this.pools.set(key, pool);
         this.cursors.set(key, 0);
+        isFresh = true;
       }
 
       const idx = this.cursors.get(key) || 0;
       const ctx = pool[idx % pool.length];
       this.cursors.set(key, (idx + 1) % pool.length);
 
-      try {
-        ctx.stop();
-      } catch {
-        // 忽略未播放时的 stop 异常
+      if (!isFresh) {
+        try {
+          ctx.stop();
+        } catch {
+          // 忽略未播放时的 stop 异常
+        }
       }
-      ctx.seek(0);
       ctx.play();
     } catch (err) {
       console.error(LOG_TAG, `audio(${key}) play failed:`, err);

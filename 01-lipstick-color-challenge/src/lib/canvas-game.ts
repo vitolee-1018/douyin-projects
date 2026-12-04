@@ -20,6 +20,8 @@ export type Canvas2DOptions = {
   canvasId: string
   logicalWidth: number
   logicalHeight: number
+  useDisplaySize?: boolean
+  pixelRatio?: number
   retryLimit?: number
   retryDelayMs?: number
 }
@@ -50,6 +52,8 @@ export function useCanvas2D(options: Canvas2DOptions) {
     canvasId,
     logicalWidth,
     logicalHeight,
+    useDisplaySize = true,
+    pixelRatio,
     retryLimit = 8,
     retryDelayMs = 150,
   } = options
@@ -100,23 +104,45 @@ export function useCanvas2D(options: Canvas2DOptions) {
 
       canvasRef.current = canvas
       ctxRef.current = ctx
-      if (canvas.width !== logicalWidth) {
-        canvas.width = logicalWidth
+      const displayWidth = Math.max(1, Math.round(rect?.width || canvasInfo?.width || logicalWidth))
+      const displayHeight = Math.max(1, Math.round(rect?.height || canvasInfo?.height || logicalHeight))
+      let detectedDpr = 2
+      try {
+        const sysInfo = typeof Taro.getSystemInfoSync === "function" ? Taro.getSystemInfoSync() : null
+        detectedDpr = Number(sysInfo?.pixelRatio) || 2
+      } catch {
+        detectedDpr = 2
       }
-      if (canvas.height !== logicalHeight) {
-        canvas.height = logicalHeight
+      const dpr = pixelRatio ?? Math.min(3, Math.max(1, detectedDpr))
+      const targetWidth = useDisplaySize ? Math.round(displayWidth * dpr) : logicalWidth
+      const targetHeight = useDisplaySize ? Math.round(displayHeight * dpr) : logicalHeight
+
+      if (canvas.width !== targetWidth) {
+        canvas.width = targetWidth
+      }
+      if (canvas.height !== targetHeight) {
+        canvas.height = targetHeight
+      }
+      if (useDisplaySize) {
+        const scaleX = targetWidth / logicalWidth
+        const scaleY = targetHeight / logicalHeight
+        if (typeof ctx.setTransform === "function") {
+          ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
+        } else if (typeof ctx.scale === "function") {
+          ctx.scale(scaleX, scaleY)
+        }
       }
       canvasRectRef.current = {
         left: rect?.left || 0,
         top: rect?.top || 0,
-        width: rect?.width || canvasInfo?.width || logicalWidth,
-        height: rect?.height || canvasInfo?.height || logicalHeight,
+        width: displayWidth,
+        height: displayHeight,
       }
       setCanvasInitFailed(false)
       setCanvasReady(true)
       setCanvasEpoch((prev) => prev + 1)
     })
-  }, [canvasId, logicalHeight, logicalWidth, retryDelayMs, retryLimit])
+  }, [canvasId, logicalHeight, logicalWidth, pixelRatio, retryDelayMs, retryLimit, useDisplaySize])
 
   useReady(() => {
     initCanvas()

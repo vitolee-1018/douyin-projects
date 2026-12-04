@@ -430,27 +430,34 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
     const targetLab = shadeLabs[idx];
 
     const isSingleFamily = !!(familyKey && familyKey !== 'all');
-    let minDe = isSingleFamily ? 6.0 : 18.0;
-    let maxDe = isSingleFamily ? 24.0 : 38.0;
-    if (qNum >= 21) {
-      minDe = 3.8;
-      maxDe = 6.5;
-    } else if (qNum >= 13) {
-      minDe = 5.5;
-      maxDe = 10.5;
-    } else if (qNum >= 6) {
-      minDe = isSingleFamily ? 5.0 : 9.0;
-      maxDe = isSingleFamily ? 14.0 : 18.0;
+    // 优化难度梯度：热身期也保持同色域相近色差，避免跨色域突兀送分题
+    let minDe = isSingleFamily ? 4.2 : 7.5;
+    let maxDe = isSingleFamily ? 11.5 : 15.5;
+    if (qNum >= 18) {
+      minDe = 2.6;
+      maxDe = 5.5;
+    } else if (qNum >= 10) {
+      minDe = 3.6;
+      maxDe = 7.8;
+    } else if (qNum >= 5) {
+      minDe = isSingleFamily ? 3.5 : 5.2;
+      maxDe = isSingleFamily ? 9.0 : 11.5;
     }
 
-    const candidates: Array<{ shade: (typeof LIPSTICK_SHADES)[number]; de: number; idx: number }> = [];
+    const candidates: Array<{ shade: (typeof LIPSTICK_SHADES)[number]; de: number; idx: number; sortKey: number }> = [];
+    const targetMidDe = (minDe + maxDe) / 2;
     if (isSingleFamily) {
       for (let s = 0; s < poolIndices.length; s += 1) {
         const sId = poolIndices[s];
         if (sId === idx) continue;
         const sDe = shadeDeMatrix[idx][sId];
-        if (sDe >= 3.5 && sDe <= maxDe) {
-          candidates.push({ shade: LIPSTICK_SHADES[sId], de: sDe, idx: sId });
+        if (sDe >= Math.max(2.4, minDe * 0.7) && sDe <= maxDe) {
+          candidates.push({
+            shade: LIPSTICK_SHADES[sId],
+            de: sDe,
+            idx: sId,
+            sortKey: Math.abs(sDe - targetMidDe) + rng() * 2.5,
+          });
         }
       }
     } else {
@@ -458,11 +465,16 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
         if (i === idx) continue;
         const de = shadeDeMatrix[idx][i];
         if (de >= minDe && de <= maxDe) {
-          candidates.push({ shade: LIPSTICK_SHADES[i], de, idx: i });
+          candidates.push({
+            shade: LIPSTICK_SHADES[i],
+            de,
+            idx: i,
+            sortKey: Math.abs(de - targetMidDe) + rng() * 2.8,
+          });
         }
       }
     }
-    shuffleInPlace(candidates, rng);
+    candidates.sort((a, b) => a.sortKey - b.sortKey);
 
     const chosen: LipstickOption[] = [];
     const chosenHexes: string[] = [target.hex.toUpperCase()];
@@ -471,7 +483,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
     function isDistinctEnough(candLab: LabColor, candHex: string): boolean {
       if (chosenHexes.indexOf(candHex.toUpperCase()) !== -1) return false;
       for (let c = 0; c < chosenLabs.length; c += 1) {
-        if (deltaE2000(candLab, chosenLabs[c]) < 3.4) return false;
+        if (deltaE2000(candLab, chosenLabs[c]) < 2.4) return false;
       }
       return true;
     }
@@ -579,23 +591,23 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
 
     if (qNum <= 3) {
       gridSize = 2;
-      targetDe = 22.0 + rng() * 4.0;
-      lWeight = 0.8;
+      targetDe = 13.0 + rng() * 3.5;
+      lWeight = 0.72;
     } else if (qNum <= 7) {
       gridSize = 3;
-      targetDe = 15.0 + rng() * 5.5;
-      lWeight = 0.6;
+      targetDe = 9.0 + rng() * 3.0;
+      lWeight = 0.55;
     } else if (qNum <= 13) {
       gridSize = 4;
-      targetDe = 9.5 + rng() * 5.0;
+      targetDe = 6.2 + rng() * 2.5;
       lWeight = 0.35;
     } else if (qNum <= 21) {
       gridSize = 5;
-      targetDe = 6.0 + rng() * 3.2;
+      targetDe = 4.2 + rng() * 1.8;
       lWeight = 0.22;
     } else if (qNum <= 30) {
       gridSize = 6;
-      targetDe = 4.2 + rng() * 1.5;
+      targetDe = 3.0 + rng() * 1.2;
       lWeight = 0.14;
     } else {
       gridSize = 6;

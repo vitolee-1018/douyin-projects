@@ -10,7 +10,6 @@ import { View, Text, Canvas, ScrollView } from '@tarojs/components';
 import { useShareAppMessage } from '@tarojs/taro';
 import { CustomNavSpace } from '@/components/custom-nav-space';
 import { UiButton } from '@/components/ui/button';
-import { UiInput } from '@/components/ui/input';
 import { useCanvas2D } from '@/lib/canvas-game';
 import { exportCanvasToAlbum, showToastSafe } from '@/lib/dy-microapp-bridge';
 import { drawLipstickSwatch, drawResultPoster } from '@/lib/swatch-canvas';
@@ -51,9 +50,6 @@ export default function IndexPage() {
   const [previewShade, setPreviewShade] = useState<LipstickShade>(LIPSTICK_SHADES[0]);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [collectionSelectedId, setCollectionSelectedId] = useState<string | null>(null);
-  const [pkModalOpen, setPkModalOpen] = useState(false);
-  const [pkInput, setPkInput] = useState('');
-  const [pkInputError, setPkInputError] = useState('');
   const [rankModalOpen, setRankModalOpen] = useState(false);
   const [rankBoard, setRankBoard] = useState<'daily' | 'all'>('daily');
   const [savingPoster, setSavingPoster] = useState(false);
@@ -93,6 +89,8 @@ export default function IndexPage() {
     canvasId: 'result-poster-canvas',
     logicalWidth: 900,
     logicalHeight: 1200,
+    useDisplaySize: false,
+    pixelRatio: 1,
   });
 
   useEffect(() => {
@@ -133,10 +131,12 @@ export default function IndexPage() {
 
   useShareAppMessage(() => {
     const rep = snapshot.lastReport;
-    if (rep && rep.pkCode) {
+    if (rep) {
+      const shareName = encodeURIComponent(profile.nickname || '好友');
+      const shareTier = encodeURIComponent(rep.tierName);
       return {
         title: `30秒口红色感挑战我拿下${rep.score}分（${rep.tierName}），敢不敢来测同一套口红？`,
-        path: `/pages/index/index?pkCode=${encodeURIComponent(rep.pkCode)}`,
+        path: `/pages/index/index?pkSeed=${rep.seed}&pkScore=${rep.score}&pkName=${shareName}&pkTier=${shareTier}`,
       };
     }
     return {
@@ -168,17 +168,6 @@ export default function IndexPage() {
     }
   }, [game.aiReviewText, initPosterCanvas, posterCanvasRef, posterCtxRef, savingPoster, snapshot.lastReport]);
 
-  const handleSubmitPkModal = useCallback(async () => {
-    setPkInputError('');
-    const res = await game.acceptPkCode(pkInput);
-    if (!res.ok) {
-      setPkInputError(res.error || '挑战码格式不正确');
-      return;
-    }
-    setPkModalOpen(false);
-    setPkInput('');
-  }, [game, pkInput]);
-
   const openLeaderboardModal = useCallback(
     (board: 'daily' | 'all') => {
       setRankBoard(board);
@@ -207,91 +196,91 @@ export default function IndexPage() {
       {/* 1. HOME 首页视图 */}
       {snapshot.screen === 'HOME' ? (
         <ScrollView scrollY className="flex-1 w-full">
-          <View className="px-4 pb-8 pt-2 flex flex-col gap-3">
-            <View className="flex flex-row items-center justify-between">
-              <View className="flex flex-col">
-                <Text className="text-xs font-semibold tracking-widest text-stone-500">
-                  PANTONE LAB · {dateKey.slice(0, 4)}.{dateBadge}
-                </Text>
-                <Text className="text-xl font-bold text-stone-900 mt-0.5">30秒口红色感挑战</Text>
-              </View>
-              <View
-                className="px-3 py-1.5 rounded-full bg-white border border-stone-200 shadow-sm"
-                onClick={game.toggleSound}
-              >
-                <Text className="text-xs font-medium text-stone-700">
-                  {profile.soundEnabled ? '音效开' : '音效关'}
-                </Text>
-              </View>
-            </View>
-
-            {game.warmupBanner ? (
-              <View className="rounded-xl bg-rose-950 px-3.5 py-2.5 flex flex-row items-center justify-between">
-                <View className="flex flex-col flex-1 pr-2">
-                  <Text className="text-xs text-amber-200 font-semibold">
-                    卡面热身战绩：{game.warmupBanner.correctCount}/{game.warmupBanner.totalSteps} ·{' '}
-                    {game.warmupBanner.previewTitle}
-                  </Text>
-                  <Text className="text-xs text-rose-100 mt-0.5">热身完成，马上挑战完整 30 秒地狱微差！</Text>
-                </View>
-                <View
-                  className="px-3 py-1.5 rounded-lg bg-amber-300"
-                  onClick={() => game.startGame('endless')}
-                >
-                  <Text className="text-xs font-bold text-stone-900">直接开战</Text>
-                </View>
-              </View>
-            ) : null}
-
-            {game.pendingPk ? (
-              <View className="rounded-xl bg-amber-100 border border-amber-300 px-3.5 py-3 flex flex-row items-center justify-between">
-                <View className="flex flex-col flex-1 pr-2">
-                  <Text className="text-xs font-bold text-amber-900">
-                    收到同题战书 · 目标 {game.pendingPk.score} 分
-                  </Text>
-                  <Text className="text-xs text-amber-800 mt-0.5">
-                    {game.pendingPk.challengerNickname ? `来自「${game.pendingPk.challengerNickname}」 · ` : ''}
-                    挑战码 {game.pendingPk.code}（100% 同题序）
-                  </Text>
-                </View>
-                <View
-                  className="px-3 py-1.5 rounded-lg bg-rose-700"
-                  onClick={() => {
-                    if (game.pendingPk) void game.acceptPkCode(game.pendingPk.code);
-                  }}
-                >
-                  <Text className="text-xs font-bold text-white">迎战</Text>
-                </View>
-              </View>
-            ) : null}
-
-            <View className="rounded-2xl bg-white border border-stone-200 p-4 shadow-sm flex flex-col gap-3">
+          <View className="px-4 pb-6 pt-2 min-h-full flex flex-col justify-between gap-4">
+            <View className="flex flex-col gap-3">
               <View className="flex flex-row items-center justify-between">
-                <Text className="text-xs font-semibold text-stone-500">高定试色预览 · 60 支真实色号</Text>
-                <Text className="text-xs font-medium text-rose-700">
-                  {previewShade.code} {previewShade.name} · {FINISH_LABELS[previewShade.finish]}
-                </Text>
-              </View>
-
-              <View className="w-full h-32 rounded-xl overflow-hidden bg-orange-100 relative flex items-center justify-center">
-                <Canvas
-                  id="home-swatch-canvas"
-                  canvasId="home-swatch-canvas"
-                  type="2d"
-                  className="w-full h-full"
-                />
-                {homeCanvasFailed ? (
-                  <View
-                    className="absolute inset-0 flex items-center justify-center"
-                    style={{ backgroundColor: previewShade.hex }}
-                  >
-                    <Text className="text-sm font-bold text-white">{previewShade.name}</Text>
-                  </View>
-                ) : null}
-                <View className="absolute right-2.5 bottom-2 px-2.5 py-0.5 rounded-full bg-stone-900/75">
-                  <Text className="text-xs text-amber-100">{FINISH_LABELS[previewShade.finish]}</Text>
+                <View className="flex flex-col">
+                  <Text className="text-xs font-semibold tracking-widest text-stone-500">
+                    PANTONE LAB · {dateKey.slice(0, 4)}.{dateBadge}
+                  </Text>
+                  <Text className="text-xl font-bold text-stone-900 mt-0.5">30秒口红色感挑战</Text>
+                </View>
+                <View
+                  className={
+                    profile.soundEnabled
+                      ? 'px-3 py-1.5 rounded-full bg-white border border-stone-200 shadow-sm'
+                      : 'px-3 py-1.5 rounded-full bg-stone-200 border border-stone-300'
+                  }
+                  onClick={game.toggleSound}
+                >
+                  <Text className={profile.soundEnabled ? 'text-xs font-medium text-stone-800' : 'text-xs font-medium text-stone-500'}>
+                    {profile.soundEnabled ? '音效开' : '音效关'}
+                  </Text>
                 </View>
               </View>
+
+              {game.warmupBanner ? (
+                <View className="rounded-xl bg-rose-950 px-3.5 py-2.5 flex flex-row items-center justify-between">
+                  <View className="flex flex-col flex-1 pr-2">
+                    <Text className="text-xs text-amber-200 font-semibold">
+                      卡面热身战绩：{game.warmupBanner.correctCount}/{game.warmupBanner.totalSteps} ·{' '}
+                      {game.warmupBanner.previewTitle}
+                    </Text>
+                    <Text className="text-xs text-rose-100 mt-0.5">热身完成，马上挑战完整 30 秒地狱微差！</Text>
+                  </View>
+                  <View
+                    className="px-3 py-1.5 rounded-lg bg-amber-300"
+                    onClick={() => game.startGame('endless')}
+                  >
+                    <Text className="text-xs font-bold text-stone-900">直接开战</Text>
+                  </View>
+                </View>
+              ) : null}
+
+              {game.pendingPk ? (
+                <View className="rounded-xl bg-amber-100 border border-amber-300 px-3.5 py-3 flex flex-row items-center justify-between">
+                  <View className="flex flex-col flex-1 pr-2">
+                    <Text className="text-xs font-bold text-amber-900">
+                      收到好友 PK 战书 · 目标 {game.pendingPk.score} 分
+                    </Text>
+                    <Text className="text-xs text-amber-800 mt-0.5">
+                      {game.pendingPk.challengerNickname ? `来自「${game.pendingPk.challengerNickname}」 · ` : ''}
+                      100% 同题序 30 秒正面交锋
+                    </Text>
+                  </View>
+                  <View className="px-3 py-1.5 rounded-lg bg-rose-700" onClick={game.acceptSharePk}>
+                    <Text className="text-xs font-bold text-white">迎战</Text>
+                  </View>
+                </View>
+              ) : null}
+
+              <View className="rounded-2xl bg-white border border-stone-200 p-4 shadow-sm flex flex-col gap-3">
+                <View className="flex flex-row items-center justify-between">
+                  <Text className="text-xs font-semibold text-stone-500">高定试色预览 · 60 支真实色号</Text>
+                  <Text className="text-xs font-medium text-rose-700">
+                    {previewShade.code} {previewShade.name} · {FINISH_LABELS[previewShade.finish]}
+                  </Text>
+                </View>
+
+                <View className="w-full h-36 rounded-xl overflow-hidden bg-orange-50 relative flex items-center justify-center">
+                  <Canvas
+                    id="home-swatch-canvas"
+                    canvasId="home-swatch-canvas"
+                    type="2d"
+                    className="w-full h-full block"
+                  />
+                  {homeCanvasFailed ? (
+                    <View
+                      className="absolute inset-0 flex items-center justify-center"
+                      style={{ backgroundColor: previewShade.hex }}
+                    >
+                      <Text className="text-sm font-bold text-white">{previewShade.name}</Text>
+                    </View>
+                  ) : null}
+                  <View className="absolute right-2.5 bottom-2 px-2.5 py-0.5 rounded-full bg-stone-900/75">
+                    <Text className="text-xs text-amber-100">{FINISH_LABELS[previewShade.finish]}</Text>
+                  </View>
+                </View>
 
               <View className="flex flex-row items-center justify-between">
                 <View className="flex flex-row items-center gap-2">
@@ -349,32 +338,21 @@ export default function IndexPage() {
               </View>
             </View>
 
-            <View className="flex flex-col gap-2.5">
-              <View
-                className="w-full py-3.5 rounded-xl bg-rose-700 shadow-sm flex items-center justify-center"
-                onClick={() => game.startGame('endless')}
-              >
-                <Text className="text-base font-bold text-white">立即开始 30s 试炼</Text>
-              </View>
-
-              <View className="flex flex-row gap-2.5">
+              <View className="flex flex-col gap-2.5">
                 <View
-                  className="flex-1 py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center"
+                  className="w-full py-3.5 rounded-xl bg-rose-700 shadow-sm flex items-center justify-center"
+                  onClick={() => game.startGame('endless')}
+                >
+                  <Text className="text-base font-bold text-white">立即开始 30s 试炼</Text>
+                </View>
+
+                <View
+                  className="w-full py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center"
                   onClick={() => game.startGame('daily')}
                 >
-                  <Text className="text-sm font-semibold text-stone-800">今日同题赛 · {dateBadge}</Text>
-                </View>
-                <View
-                  className="flex-1 py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center"
-                  onClick={() => {
-                    setPkInputError('');
-                    setPkModalOpen(true);
-                  }}
-                >
-                  <Text className="text-sm font-semibold text-stone-800">输入挑战码 PK</Text>
+                  <Text className="text-sm font-semibold text-stone-800">今日同题赛 · {dateBadge}（全服同题）</Text>
                 </View>
               </View>
-            </View>
 
             <View className="rounded-2xl bg-white border border-stone-200 p-3.5 flex flex-col gap-3">
               <View className="flex flex-row items-center justify-between">
@@ -405,25 +383,32 @@ export default function IndexPage() {
                   : '已登顶最高段位 · 传说级四色视者'}
               </Text>
 
-              <View className="flex flex-row gap-2 pt-1 border-t border-stone-100">
-                <View
-                  className="flex-1 py-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center"
-                  onClick={() => {
-                    setCollectionSelectedId(profile.unlockedShades[0] || null);
-                    setCollectionOpen(true);
-                  }}
-                >
-                  <Text className="text-xs font-semibold text-amber-900">
-                    口红图鉴 ({profile.unlockedShades.length}/{game.totalShadesCount})
-                  </Text>
-                </View>
-                <View
-                  className="flex-1 py-2.5 rounded-xl bg-stone-100 flex items-center justify-center"
-                  onClick={() => openLeaderboardModal('daily')}
-                >
-                  <Text className="text-xs font-semibold text-stone-800">查看全服日榜</Text>
+                <View className="flex flex-row gap-2 pt-1 border-t border-stone-100">
+                  <View
+                    className="flex-1 py-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center"
+                    onClick={() => {
+                      setCollectionSelectedId(profile.unlockedShades[0] || null);
+                      setCollectionOpen(true);
+                    }}
+                  >
+                    <Text className="text-xs font-semibold text-amber-900">
+                      口红图鉴 ({profile.unlockedShades.length}/{game.totalShadesCount})
+                    </Text>
+                  </View>
+                  <View
+                    className="flex-1 py-2.5 rounded-xl bg-stone-100 flex items-center justify-center"
+                    onClick={() => openLeaderboardModal('daily')}
+                  >
+                    <Text className="text-xs font-semibold text-stone-800">查看全服日榜</Text>
+                  </View>
                 </View>
               </View>
+            </View>
+
+            <View className="pt-1 pb-2 flex items-center justify-center">
+              <Text className="text-xs text-stone-400">
+                PANTONE LAB · 60 支经典口红试炼 · 完赛可转发好友同题 PK
+              </Text>
             </View>
           </View>
         </ScrollView>
@@ -447,8 +432,17 @@ export default function IndexPage() {
                       ? '提速期'
                       : '极限微差'}
               </Text>
-              <View className="px-2.5 py-1 rounded-full bg-white border border-stone-200" onClick={game.toggleSound}>
-                <Text className="text-xs text-stone-600">{profile.soundEnabled ? '音' : '静'}</Text>
+              <View
+                className={
+                  profile.soundEnabled
+                    ? 'px-2.5 py-1 rounded-full bg-white border border-stone-200'
+                    : 'px-2.5 py-1 rounded-full bg-stone-200 border border-stone-300'
+                }
+                onClick={game.toggleSound}
+              >
+                <Text className={profile.soundEnabled ? 'text-xs font-medium text-stone-700' : 'text-xs font-medium text-stone-500'}>
+                  {profile.soundEnabled ? '音效开' : '音效关'}
+                </Text>
               </View>
             </View>
           </View>
@@ -810,16 +804,6 @@ export default function IndexPage() {
                     })}
                   </View>
                 ) : null}
-
-                {report.pkCode ? (
-                  <View
-                    className="rounded-xl bg-amber-50 border border-dashed border-amber-400 p-3 flex flex-col items-center gap-1"
-                    onClick={() => void game.copyPkCodeText(report.pkCode, report.score, report.tierName)}
-                  >
-                    <Text className="text-xs text-stone-500">点击复制 6 位同题挑战码，发评论区或好友 PK</Text>
-                    <Text className="text-2xl font-bold tracking-widest text-stone-900">{report.pkCode}</Text>
-                  </View>
-                ) : null}
               </View>
             </View>
 
@@ -963,39 +947,7 @@ export default function IndexPage() {
         </View>
       ) : null}
 
-      {/* 5. 弹层 B：输入 6 位同题挑战码 PK */}
-      {pkModalOpen ? (
-        <View className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center px-6">
-          <View className="w-full rounded-2xl bg-white p-5 flex flex-col gap-3">
-            <Text className="text-base font-bold text-stone-900">输入好友 6 位同题挑战码</Text>
-            <Text className="text-xs text-stone-500">双方进入 100% 相同口红色号与题序，30 秒正面交锋！</Text>
-            <UiInput
-              className="w-full px-3 py-2.5 rounded-xl bg-stone-100 text-base font-bold tracking-widest text-stone-900"
-              placeholder="例如：3K9M2P"
-              maxlength={8}
-              value={pkInput}
-              onInput={(e) => setPkInput(e.detail.value)}
-            />
-            {pkInputError ? <Text className="text-xs text-rose-600">{pkInputError}</Text> : null}
-            <View className="flex flex-row gap-2.5 pt-1">
-              <View
-                className="flex-1 py-2.5 rounded-xl bg-stone-100 flex items-center justify-center"
-                onClick={() => setPkModalOpen(false)}
-              >
-                <Text className="text-sm text-stone-600">取消</Text>
-              </View>
-              <View
-                className="flex-1 py-2.5 rounded-xl bg-rose-700 flex items-center justify-center"
-                onClick={() => void handleSubmitPkModal()}
-              >
-                <Text className="text-sm font-bold text-white">立即迎战</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-      ) : null}
-
-      {/* 6. 弹层 C：全服日榜 / 总榜 */}
+      {/* 5. 弹层 B：全服日榜 / 总榜 */}
       {rankModalOpen ? (
         <View className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center">
           <View className="w-full bg-amber-50 rounded-t-2xl p-4 flex flex-col gap-3">

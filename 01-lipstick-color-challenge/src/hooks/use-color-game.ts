@@ -12,7 +12,6 @@ import {
   ColorChallengeEngine,
   LIPSTICK_SHADES,
   createDefaultProfile,
-  decodePkCode,
   getBeijingDateKey,
   getDailySeed,
   mergeSavedProfile,
@@ -28,7 +27,6 @@ import {
 import { useFrameScheduler } from '@/lib/canvas-game';
 import {
   MiniappAudioPlayer,
-  copyToClipboard,
   enableShareMenuSafe,
   readStorageJson,
   setKeepScreenOnSafe,
@@ -40,7 +38,6 @@ import {
 import {
   fetchAiEditorReview,
   fetchLeaderboardFromServer,
-  fetchPkChallengeFromServer,
   submitRunToServer,
   type LeaderboardResponse,
   type ShadeFailStatItem,
@@ -85,7 +82,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
   const [snapshot, setSnapshot] = useState<GameStateSnapshot>(() => engineRef.current.getSnapshot());
   const [profile, setProfile] = useState<PlayerProfile>(() => profileRef.current);
   const [selectedFamily, setSelectedFamily] = useState<ShadeFamilyKey>('all');
-  const [pendingPk, setPendingPk] = useState<PkTarget | null>(null);
+  const [pendingPk, setPendingPk] = useState<(PkTarget & { seed: number }) | null>(null);
   const [warmupBanner, setWarmupBanner] = useState<WarmupHandoffPayload | null>(null);
 
   const [feedbackBanner, setFeedbackBanner] = useState<FeedbackBannerState | null>(null);
@@ -361,37 +358,16 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     const nextEnabled = !profileRef.current.soundEnabled;
     const nextProfile: PlayerProfile = { ...profileRef.current, soundEnabled: nextEnabled };
     persistProfile(nextProfile);
-    ensureAudio().setEnabled(nextEnabled);
-    if (nextEnabled) ensureAudio().play('tap');
+    const audio = ensureAudio();
+    audio.setEnabled(nextEnabled);
+    if (nextEnabled) audio.play('tap');
+    showToastSafe(nextEnabled ? '已开启音效' : '已关闭音效');
   }, [ensureAudio, persistProfile]);
 
-  const acceptPkCode = useCallback(
-    async (rawCode: string): Promise<{ ok: boolean; error?: string }> => {
-      const decoded = decodePkCode(rawCode);
-      if (!decoded) {
-        return { ok: false, error: '挑战码无效或输入有误，请核对 6 位字母数字' };
-      }
-      // 先尝试从服务端拉取真人战书详情（昵称/错题），失败则无感退回离线 6 位码解码数据
-      const remote = await fetchPkChallengeFromServer(decoded.code);
-      const target: PkTarget = {
-        code: decoded.code,
-        score: remote ? remote.creatorScore : decoded.challengerScore,
-        challengerNickname: remote?.creatorNickname,
-        challengerTierName: remote?.creatorTierName,
-        challengerMistakes: remote?.creatorMistakes,
-      };
-      setPendingPk(target);
-      startGame('pk', { seed: decoded.seed, pkTarget: target });
-      return { ok: true };
-    },
-    [startGame],
-  );
-
-  const copyPkCodeText = useCallback(async (pkCode: string, score: number, tierName: string) => {
-    const text = `我在《30秒口红色感挑战》拿下 ${score} 分（${tierName}）！同题挑战码：${pkCode}，敢不敢来测同一套口红色号？`;
-    const ok = await copyToClipboard(text);
-    showToastSafe(ok ? '挑战码已复制，发给好友直接 PK！' : '复制失败，请手动记录挑战码', ok ? 'success' : 'none');
-  }, []);
+  const acceptSharePk = useCallback(() => {
+    if (!pendingPk) return;
+    startGame('pk', { seed: pendingPk.seed, pkTarget: pendingPk });
+  }, [pendingPk, startGame]);
 
   const loadLeaderboard = useCallback(async (boardKey: string) => {
     setLeaderboardLoading(true);
@@ -411,22 +387,17 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
       audioRef.current?.setEnabled(merged.soundEnabled);
     }
 
-    // 1. 检查好友转发带入的同题 PK 参数（?pkCode=XXXXXX）
-    if (query?.pkCode) {
-      const decoded = decodePkCode(decodeURIComponent(query.pkCode));
-      if (decoded) {
-        const baseTarget: PkTarget = { code: decoded.code, score: decoded.challengerScore };
-        setPendingPk(baseTarget);
-        void fetchPkChallengeFromServer(decoded.code).then((remote) => {
-          if (remote) {
-            setPendingPk({
-              code: decoded.code,
-              score: remote.creatorScore,
-              challengerNickname: remote.creatorNickname,
-              challengerTierName: remote.creatorTierName,
-              challengerMistakes: remote.creatorMistakes,
-            });
-          }
+    // 1. 检查好友转发带入的同题 PK 参数（?pkSeed=...&pkScore=...）
+    if (query?.pkSeed) {
+      const seedNum = Number(query.pkSeed);
+      const scoreNum = Math.max(0, Math.round(Number(query.pkScore) || 0));
+      if (Number.isFinite(seedNum) && seedNum > 0) {
+        setPendingPk({
+          code: `PK${seedNum}`,
+          seed: seedNum,
+          score: scoreNum,
+          challengerNickname: query.pkName ? decodeURIComponent(query.pkName) : '好友',
+          challengerTierName: query.pkTier ? decodeURIComponent(query.pkTier) : undefined,
         });
       }
     }
@@ -508,8 +479,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     handleSelectAnswer,
     quitToHome,
     toggleSound,
-    acceptPkCode,
-    copyPkCodeText,
+    acceptSharePk,
     loadLeaderboard,
   };
 }
