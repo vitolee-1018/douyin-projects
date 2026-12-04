@@ -1,9 +1,31 @@
 {
   "code": {
     "files": [],
-    "targets": {}
+    "targets": {
+      "01-lipstick-color-challenge": [
+        { "src": "color-challenge-core/types.ts", "dest": "src/core/types.ts" },
+        { "src": "color-challenge-core/shades.config.ts", "dest": "src/core/shades.config.ts" },
+        { "src": "color-challenge-core/color-math.ts", "dest": "src/core/color-math.ts" },
+        { "src": "color-challenge-core/game-model.ts", "dest": "src/core/game-model.ts" },
+        { "src": "color-challenge-core/index.ts", "dest": "src/core/index.ts" },
+        { "src": "color-challenge-core/types.ts", "dest": "server/src/color-challenge/core/types.ts" },
+        { "src": "color-challenge-core/shades.config.ts", "dest": "server/src/color-challenge/core/shades.config.ts" },
+        { "src": "color-challenge-core/color-math.ts", "dest": "server/src/color-challenge/core/color-math.ts" },
+        { "src": "color-challenge-core/game-model.ts", "dest": "server/src/color-challenge/core/game-model.ts" },
+        { "src": "color-challenge-core/index.ts", "dest": "server/src/color-challenge/core/index.ts" },
+        { "src": "api/dy-microapp-bridge.ts", "dest": "src/lib/dy-microapp-bridge.ts" }
+      ]
+    }
   },
   "assets": {
-    "targets": {}
+    "targets": {
+      "01-lipstick-color-challenge": [
+        { "src": "audio/tap.wav", "dest": "src/assets/audio/tap.wav" },
+        { "src": "audio/correct.wav", "dest": "src/assets/audio/correct.wav" },
+        { "src": "audio/fever.wav", "dest": "src/assets/audio/fever.wav" },
+        { "src": "audio/wrong.wav", "dest": "src/assets/audio/wrong.wav" },
+        { "src": "audio/finish.wav", "dest": "src/assets/audio/finish.wav" }
+      ]
+    }
   }
 }

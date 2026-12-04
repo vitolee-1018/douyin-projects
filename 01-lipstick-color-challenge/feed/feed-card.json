@@ -1,0 +1,20 @@
+{
+  "AppID": "tt34f94244aa898ade01",
+  "CardAppID": "tt14e3625e8a93aac622",
+  "PlanName": "30秒口红色感挑战",
+  "TemplateType": 5,
+  "TemplateStyleType": 6,
+  "DataFetchMode": "dynamic",
+  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7715395038796221225_ext/imagex-q75/fb7f57cefff6.png",
+  "BgMusicUrl": "https://p9-dy.byteimg.com/obj/29c900003a7a40ce7d6a",
+  "Button": "测完整30秒",
+  "RecommendReasonPrefix": "口红",
+  "RecommendReasonSuffix": "色感挑战",
+  "PrimaryColor": "#693033",
+  "ContentInfoList": [
+    {
+      "PageIndex": "pages/index/index",
+      "PageURL": "https://m.zjbyte.net/share/douyin/?token=QUFDQTE1OTlDQTU5NzZqdjl2ZGdl&share_channel=copy"
+    }
+  ]
+}

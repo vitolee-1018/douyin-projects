@@ -1,0 +1,469 @@
+.widget-root {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 2.6vh 4vw;
+  background: var(--widget-bg);
+  border: 1px solid var(--line-default);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.widget-header,
+.widget-footer {
+  display: flex;
+  flex-grow: 0;
+  flex-shrink: 0;
+  flex-basis: auto;
+}
+
+.widget-body {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+
+.widget-adaptive {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+}
+
+.widget-state-message {
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* 顶部极简进度与翻车率共鸣栏 */
+.cc-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  flex: 0 0 auto;
+  margin-bottom: 1.6vh;
+}
+
+.cc-step-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  flex: 0 0 auto;
+  margin-right: 8px;
+}
+
+.cc-step-pill-text {
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.cc-fail-pill {
+  display: flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(198, 155, 83, 0.24);
+  border: 1px solid rgba(240, 207, 133, 0.45);
+  flex: 0 1 auto;
+}
+
+.cc-fail-pill-text {
+  color: #f8dfa3;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+/* 答题主区 */
+.cc-quiz-body {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cc-prompt-text {
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  margin-bottom: 1.8vh;
+  flex: 0 0 auto;
+}
+
+/* 题型 A：高定肤色试色台 + 2×2 膏体选项 */
+.cc-stage-a {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cc-swatch-stage {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 0 0 auto;
+  margin-bottom: 2vh;
+}
+
+.cc-swatch-skin {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 16vh;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f8e8da 0%, #f1d8c5 55%, #e8c8b0 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.cc-swatch-stroke {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 78%;
+  height: 44px;
+  padding: 8px 14px;
+  border-radius: 22px;
+  box-shadow: 0 4px 12px rgba(29, 25, 23, 0.22);
+}
+
+.cc-swatch-gloss {
+  width: 68%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.cc-finish-tag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(29, 25, 23, 0.72);
+}
+
+.cc-finish-tag-text {
+  color: #f8e8da;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+.cc-opt-grid {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cc-opt-row {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cc-opt-row-bottom {
+  margin-top: 8px;
+}
+
+.cc-opt-btn {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+}
+
+.cc-opt-left {
+  margin-right: 8px;
+}
+
+.cc-opt-ok {
+  background: rgba(19, 193, 90, 0.26);
+  border: 1.5px solid #3ce081;
+}
+
+.cc-opt-err {
+  background: rgba(254, 44, 85, 0.26);
+  border: 1.5px solid #ff6b86;
+}
+
+.cc-opt-chip {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  flex: 0 0 auto;
+  margin-right: 8px;
+}
+
+.cc-opt-meta {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.cc-opt-name {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.cc-opt-code {
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+}
+
+/* 题型 B：3×3 姐妹色矩阵 */
+.cc-stage-b {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cc-matrix-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1.4vh;
+  flex: 0 0 auto;
+}
+
+.cc-matrix-meta-text {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.cc-matrix-grid {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 66vw;
+  height: 66vw;
+  max-height: 48vh;
+  max-width: 48vh;
+  margin-top: auto;
+  margin-bottom: auto;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.cc-matrix-row {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cc-matrix-row-gap {
+  margin-top: 6px;
+}
+
+.cc-matrix-cell {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  border-radius: 8px;
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+}
+
+.cc-matrix-cell-gap {
+  margin-left: 6px;
+}
+
+.cc-matrix-ok {
+  border: 2.5px solid #f5d06c;
+}
+
+.cc-matrix-err {
+  border: 2.5px solid #ff6b86;
+}
+
+/* 底部即时共鸣/反馈条 */
+.cc-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  flex: 0 0 auto;
+  padding-top: 1.6vh;
+}
+
+.cc-footer-hint {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  text-align: center;
+}
+
+.cc-footer-ok {
+  color: #6ef2a5;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.cc-footer-err {
+  color: #ff9eb0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* 结果态 */
+.cc-result-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cc-result-swatch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 18px;
+  border-radius: 999px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.cc-result-score-text {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.cc-result-title {
+  color: #f8dfa3;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.cc-result-comment {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.cc-result-sub {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  text-align: center;
+}
+
+.cc-result-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  flex: 0 0 auto;
+  padding-top: 2vh;
+}
+
+.cc-cta-primary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 2 1 0;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  margin-right: 8px;
+}
+
+.cc-cta-primary-text {
+  color: #1d1917;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.cc-cta-ghost {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.cc-cta-ghost-text {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
