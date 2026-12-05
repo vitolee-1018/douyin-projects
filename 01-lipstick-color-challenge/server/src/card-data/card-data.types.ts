@@ -1,10 +1,12 @@
+// AUTO-SYNCED FROM opencard/card-data/types.ts — DO NOT EDIT DIRECTLY (run `node scripts/sync-shared.mjs`)
 /**
- * 服务端 CardData 类型定义（与 opencard/card-data/types.ts 保持完全一致）
+ * CardData 类型定义（SSOT）。
+ * 对应《30秒口红色感挑战》兴趣卡卡面全态视图：3 步极速口红试炼 + 热身预览结果
+ * 与 server/src/card-data/card-data.types.ts 保持完全一致。
  */
 
 export interface WarmupCardOption {
   id: string;
-  code: string;
   name: string;
   hex: string;
   isCorrect: boolean;
@@ -15,7 +17,6 @@ export interface WarmupCardStepA {
   type: 'A';
   prompt: string;
   shadeId: string;
-  shadeCode: string;
   shadeName: string;
   shadeHex: string;
   shadeTag: string;
@@ -30,7 +31,6 @@ export interface WarmupCardStepB {
   type: 'B';
   prompt: string;
   shadeId: string;
-  shadeCode: string;
   shadeName: string;
   gridSize: number;
   baseHex: string;
@@ -86,6 +86,7 @@ export interface CardData {
   };
 }
 
+/** 平台 dy_card/data 外层响应壳（固定） */
 export interface DyCardApiResponse {
   success: boolean;
   data: string;

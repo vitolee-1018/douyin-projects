@@ -439,7 +439,6 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       if (isDistinctEnough(shadeLabs[cIdx], candidates[j].shade.hex)) {
         chosen.push({
           id: candidates[j].shade.id,
-          code: candidates[j].shade.code,
           name: candidates[j].shade.name,
           hex: candidates[j].shade.hex,
           de: candidates[j].de,
@@ -483,7 +482,6 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
           usedNames.add(pickedName);
           chosen.push({
             id: `${target.id}_s${sisterAttempt}`,
-            code: '',
             name: pickedName,
             hex: synth.hex,
             de: synth.realDe,
@@ -512,7 +510,6 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
         if (chosenHexes.indexOf(fallback[fk].shade.hex.toUpperCase()) === -1) {
           chosen.push({
             id: fallback[fk].shade.id,
-            code: fallback[fk].shade.code,
             name: fallback[fk].shade.name,
             hex: fallback[fk].shade.hex,
             de: fallback[fk].de,
@@ -526,7 +523,6 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
     const options: LipstickOption[] = chosen.concat([
       {
         id: target.id,
-        code: target.code,
         name: target.name,
         hex: target.hex,
         de: 0,
@@ -625,7 +621,6 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       gridSize,
       shadeId: baseShade.id,
       shadeName: baseShade.name,
-      shadeCode: baseShade.code,
       baseHex,
       oddHex: oddResult.hex,
       oddIndex,

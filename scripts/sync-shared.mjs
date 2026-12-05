@@ -127,6 +127,27 @@ if (existsSync(manifestPath)) {
       }
     }
   }
+  // 3. 同步并校验各卡片内 opencard/card-data/types.ts (SSOT) -> server/src/card-data/card-data.types.ts
+  for (const [, cardDir] of cardMap.entries()) {
+    const ocTypesPath = path.join(cardDir, 'opencard', 'card-data', 'types.ts');
+    const srvTypesPath = path.join(cardDir, 'server', 'src', 'card-data', 'card-data.types.ts');
+    if (!existsSync(ocTypesPath)) continue;
+    const expected = normalizeEol(
+      bannerFor('opencard/card-data/types.ts', '.ts') + readFileSync(ocTypesPath, 'utf8'),
+    );
+    const current = existsSync(srvTypesPath) ? normalizeEol(readFileSync(srvTypesPath, 'utf8')) : null;
+    syncedCodeCount += 1;
+    if (current === expected) continue;
+
+    if (checkOnly) {
+      outOfSync += 1;
+      console.error(`OUT OF SYNC CARD-DATA TYPES: ${path.relative(repoRoot, srvTypesPath)}`);
+    } else {
+      mkdirSync(path.dirname(srvTypesPath), { recursive: true });
+      writeFileSync(srvTypesPath, expected, 'utf8');
+      console.log(`SYNCED CARD-DATA TYPES: ${path.relative(repoRoot, srvTypesPath)} <- opencard/card-data/types.ts`);
+    }
+  }
 }
 
 if (checkOnly) {

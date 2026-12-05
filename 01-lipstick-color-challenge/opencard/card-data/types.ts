@@ -6,7 +6,6 @@
 
 export interface WarmupCardOption {
   id: string;
-  code: string;
   name: string;
   hex: string;
   isCorrect: boolean;
@@ -17,7 +16,6 @@ export interface WarmupCardStepA {
   type: 'A';
   prompt: string;
   shadeId: string;
-  shadeCode: string;
   shadeName: string;
   shadeHex: string;
   shadeTag: string;
@@ -32,7 +30,6 @@ export interface WarmupCardStepB {
   type: 'B';
   prompt: string;
   shadeId: string;
-  shadeCode: string;
   shadeName: string;
   gridSize: number;
   baseHex: string;

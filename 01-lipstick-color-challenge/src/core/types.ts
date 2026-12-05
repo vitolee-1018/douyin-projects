@@ -12,7 +12,6 @@ export type FinishKey = 'gloss' | 'velvet' | 'matte' | 'satin';
 
 export interface LipstickShade {
   id: string;
-  code: string;
   name: string;
   family: ConcreteFamilyKey;
   finish: FinishKey;
@@ -52,7 +51,6 @@ export interface LabColor {
 
 export interface LipstickOption {
   id: string;
-  code: string;
   name: string;
   hex: string;
   de: number;
@@ -75,7 +73,6 @@ export interface QuestionB {
   gridSize: number;
   shadeId: string;
   shadeName: string;
-  shadeCode: string;
   baseHex: string;
   oddHex: string;
   oddIndex: number;
@@ -208,7 +205,6 @@ export interface WarmupStepA {
   failHint: string;
   options: Array<{
     id: string;
-    code: string;
     name: string;
     hex: string;
     isCorrect: boolean;
@@ -220,7 +216,6 @@ export interface WarmupStepB {
   type: 'B';
   prompt: string;
   shadeId: string;
-  shadeCode: string;
   shadeName: string;
   gridSize: number;
   baseHex: string;

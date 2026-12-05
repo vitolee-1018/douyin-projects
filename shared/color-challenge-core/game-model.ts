@@ -506,7 +506,6 @@ export function buildDailyCardWarmupPack(
       failHint: f1.failHint,
       options: q1.options.map((o) => ({
         id: o.id,
-        code: o.code,
         name: o.name,
         hex: o.hex,
         isCorrect: o.isCorrect,
@@ -522,7 +521,6 @@ export function buildDailyCardWarmupPack(
       failHint: f2.failHint,
       options: q3.options.map((o) => ({
         id: o.id,
-        code: o.code,
         name: o.name,
         hex: o.hex,
         isCorrect: o.isCorrect,
@@ -533,7 +531,6 @@ export function buildDailyCardWarmupPack(
       type: 'B',
       prompt: `找出「${q4.shadeName}」中唯一不同的一支`,
       shadeId: q4.shadeId,
-      shadeCode: q4.shadeCode,
       shadeName: q4.shadeName,
       gridSize: q4.gridSize,
       baseHex: q4.baseHex,

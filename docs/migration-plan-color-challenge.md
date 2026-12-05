@@ -371,19 +371,19 @@ flowchart TB
 ## 步骤 4：基础数据层（Model）实现 & 单元验证
 
 > **步骤编号**：步骤 4
-> **目标**：将源玩法的全部数值规则、色差算法、双题型调度器、30s 时间预算与计分状态机完全脱离 DOM 抽离为纯 TypeScript 引擎，并通过自动化对拍脚本与源项目逐项比对。
+> **目标**：将源玩法的全部数值规则、色差算法、双题型调度器、30s 时间预算与计分状态机完全脱离 DOM 抽离为纯 TypeScript 引擎，并通过仓库内零外部依赖的自动化单测持续回归。
 
 ### 4.1 执行动作
 1. 重命名空白工程目录 `01-exposure-lab/` → `01-lipstick-color-challenge/`，并调用 `interest-card-cli rename --name "30秒口红色感挑战"` 同步云端名称。
 2. 在 `shared/color-challenge-core/` 新建纯 TS 零依赖核心模块：
    - `types.ts`：完整状态机、题型 A/B、错题、战报、热身卡数据模型；
    - `shades.config.ts`：60 支真实无商标口红、6 大色系、4 质地、9 档段位、时间预算与卡面热身常量；
-   - `color-math.ts`：sRGB ↔ Lab ↔ CIEDE2000、口红色域硬守卫、Mulberry32、每日 Seed、6 位 Base32 挑战码、双题型生成与 60×60 惰性 ΔE 矩阵；
-   - `game-model.ts`：纯函数状态机 `ColorChallengeModel`（含防重入锁、暂停/恢复、30s/35s/28s 预算上限、10 连击 Fever `+1.5s`、图鉴解锁与 `buildDailyCardWarmupPack` 卡面 3 步热身生成）。
-3. 编写 `scripts/test-color-challenge-core.mjs`，在同一脚本中加载源项目 `rednote-tools/03-30s-color-challenge/dist/assets/{shades-data.js,color-math.js}`，对比 60 支色号、3 组 Seed × 30 题（共 90 题）题序与颜色、PK 码编解码、时间预算截断、状态机非法操作拦截与卡面 3 步热身结构。
+   - `color-math.ts`：sRGB ↔ Lab ↔ CIEDE2000、口红色域硬守卫、Mulberry32、每日 Seed、双题型平滑 ΔE 梯度与 60×60 惰性矩阵、独立同色系合成色名池；
+   - `game-model.ts`：纯函数状态机 `ColorChallengeEngine`（防重入锁、`locked` 过渡期不扣时、题型 B 下标越界拦截、30s/35s/28s 预算上限、10 连击 Fever `+1.5s`、图鉴解锁与 `buildDailyCardWarmupPack` 卡面 3 步热身生成）。
+3. 编写独立单元测试 `scripts/test-color-challenge-core.mjs`（零外部仓库依赖），覆盖 60 支色号完整性、多组 Seed × 40 题确定性与防泄题/防倒挂断言、状态机边界守卫、卡面 3 步热身结构及 5 个 16-bit WAV 音频头校验。
 
 ### 4.2 校验标准
-- [x] `node --experimental-strip-types scripts/test-color-challenge-core.mjs` 100% 通过：60 支色号字段全一致、90 题确定性出题与源版零偏差、时间/计分/段位/状态机防重入与暂停行为验证通过。
+- [x] `node --experimental-strip-types scripts/test-color-challenge-core.mjs` 在任意独立 clone 中 100% 通过（Exit 0）。
 
 ---
 
@@ -393,13 +393,13 @@ flowchart TB
 > **目标**：实现抖音平台桥接层与落地页主流程控制器，严格接入 Taro/OpenCard 生命周期，杜绝定时器与音频实例泄漏。
 
 ### 5.1 执行动作
-1. 在 `shared/api/dy-microapp-bridge.ts` 封装抖音标准接口：安全存取 `Storage`、60ms 节流震动 `vibrateShort`、亮屏管理 `setKeepScreenOn`、剪贴板 `setClipboardData`、`MiniappAudioPlayer` 3 实例轮询池（含 `destroy()`）、以及遵循官方 `microapp-canvas-save-image` 流程的 `exportCanvasToAlbum`（保存后 `finally` 内自动 `unlink` 临时文件）。
-2. 在 `shared/assets/manifest.json` 声明同步映射，并执行 `node scripts/sync-shared.mjs` 将核心代码与 5 个短音效同步至 `01-lipstick-color-challenge/` 的 `src/` 与 `server/`。
-3. 在 `01-lipstick-color-challenge/src/hooks/use-color-game.ts` 实现主控制器：接入 `useFrameScheduler()` 驱动 30s 倒计时（限幅 `dt ≤ 0.1s`）、`useLoad` 读取卡面热身 handoff 或好友 `pkCode`、`useDidHide` 自动暂停、`useUnload` 释放全部帧调度、定时器与音频上下文。
-4. 在 `01-lipstick-color-challenge/src/services/color-challenge-api.ts` 封装前后端通信（战绩提交、排行榜查询、PK 战书查询、AI 毒评请求），全部配备静默降级兜底。
+1. 在 `shared/api/dy-microapp-bridge.ts` 封装抖音标准接口：安全存取 `Storage`、60ms 节流震动 `vibrateShort`、亮屏管理 `setKeepScreenOn`、分享菜单与 `MiniappAudioPlayer` 轮询池（`onCanplay` 就绪播放、懒配置 `obeyMuteSwitch: false` 与卸载 `destroy()`）。
+2. 在 `shared/assets/manifest.json` 与 `scripts/sync-shared.mjs` 声明公共代码、音频素材以及 `opencard/card-data/types.ts` → `server/src/card-data/card-data.types.ts` 的统一同步与漂移校验。
+3. 在 `01-lipstick-color-challenge/src/hooks/use-color-game.ts` 实现主控制器：统一 `Date.now()` 时钟源、`useLoad` 安全解码卡面热身与好友转发 PK 参数、`useDidHide`/`useDidShow` 挂起切题定时并补偿反应时长、`useUnload` 释放全部帧调度、定时器与音频上下文。
+4. 在 `01-lipstick-color-challenge/src/services/color-challenge-api.ts` 封装前后端通信（战绩提交、排行榜查询、AI 毒评请求），全部配备超时与静默降级兜底。
 
 ### 5.2 校验标准
-- [x] `node scripts/sync-shared.mjs --check` 零漂移；控制器进入/暂停/恢复/退出/卸载全路径均有定时器与音频资源回收。
+- [x] `node scripts/sync-shared.mjs --check` 零漂移（含 `card-data/types.ts` 协议一致性）；控制器进入/暂停/恢复/退出/卸载全路径均有定时器与音频资源回收。
 
 ---
 
@@ -409,14 +409,14 @@ flowchart TB
 > **目标**：落地《视觉方向》`DESIGN.md`、合规美术与音效资产、信息流兴趣卡卡面与落地页完整视图。
 
 ### 6.1 执行动作
-1. 编写 `01-lipstick-color-challenge/DESIGN.md`（定义高定美妆酒红丝绒主题色板、主视觉、4 大组件与圆角玻璃卡片层次）。
+1. 编写 `01-lipstick-color-challenge/DESIGN.md`（定义高定美妆酒红丝绒主题色板、主视觉、四大视图与圆角玻璃卡片层次）。
 2. **资产制备与配置**：
    - 将源项目 `1024×1024` 拟人口红图标无损缩放导出 `200×200` PNG（43.8 KB），原图归档于 `shared/assets/raw/lipstick-icon-1024.png`；
-   - 本地合成 5 个短 WAV 交互音效（`tap` 0.3KB / `correct` 1.5KB / `fever` 2.9KB / `wrong` 1.3KB / `finish` 3.3KB，总计 9.5KB）；
-   - 生成 16:9 丝绒酒红口红高定主视觉横图，按平台「四步法」推至沙箱并由平台 Agent 计算 `PrimaryColor: #693033` 与合成 9:16 算色遮罩背景图，回写 `feed/feed-card.json` 后删除临时 `upload-assets/`；
-   - 按 `basic-info.md` 保存应用名称、简介、图标、5 组纯汉字 `searchAlias` 与 `searchTag`、真实 `PageURL` 与官方时尚器乐 `BgMusicUrl`（满足 `feed-card` 非空 HTTPS 校验）。
-3. **兴趣卡卡面（`opencard/src/pages/index/index.tsx` + `index.css`）**：实现 3 步极速热身（`A → A → B(3×3)` → 预览称号 + `挑战完整30秒` 按钮），单 FMP 标记，配套 `preloadMiniApp` + `navigateToMiniProgram` + `storage` 双保险交接。
-4. **落地页视图（`src/pages/index/index.tsx` + `src/lib/swatch-canvas.ts` + `src/components/ui/{button,input}.tsx`）**：实现 4 种质地（镜面水光/丝绒哑光/柔雾唇泥/缎光绸缎）Canvas 2D 手臂试色绘制、900×1200 3:4 战绩海报导出、首页 6 色系预览与选择、30s 实时对局（含 Fever 状态与微差矩阵）、结算页（含 AI 毒评与 PK 码）、60 支图鉴弹窗与全服日榜弹窗。
+   - 本地合成 5 个 **16-bit Signed PCM / 22050Hz** WAV 交互音效（`tap` 4.9KB / `correct` 8.0KB / `fever` 12.4KB / `wrong` 8.4KB / `finish` 14.2KB，总计 47.9KB，均 > 4KB 避免 Base64 内联且零直流爆音）；
+   - 生成 16:9 丝绒酒红口红高定主视觉横图，按平台「四步法」生成 `PrimaryColor: #693033` 与 9:16 算色遮罩背景图，并由平台生成极轻柔环境音 `BgMusicUrl`（满足 `custom-card-schema.json` 必填 HTTPS 约束）；
+   - 按 `basic-info.md` 保存应用名称、简介、图标、5 组纯汉字 `searchAlias` 与 `searchTag` 与真实 `PageURL`。
+3. **兴趣卡卡面（`opencard/src/pages/index/index.tsx` + `index.css`）**：实现 3 步极速热身（`A → A → B` → 预览称号 + `挑战完整30秒` 按钮），兼容 343×300 ~ 343×436 全槽高防裁切，单 FMP 标记，配套 `useLoad`/`useCardTaro` 协同启动、`preloadMiniApp` + `navigateToMiniProgram` + `storage` 双通道交接。
+4. **落地页视图（`src/pages/index/index.tsx` + `src/lib/{canvas-game,swatch-canvas}.ts` + `src/components/ui/button.tsx`）**：实现 4 种质地等比 DPR 锐化 Canvas 2D 手臂试色、首页 6 色系预览与选择、30s 实时对局（含 Fever 状态与 CSS Grid 微差矩阵）、结算页（含 AI 毒评与全宽「转发好友同题 PK」）、60 支图鉴与全服日榜安全区弹层。
 
 ### 6.2 校验标准
 - [x] 卡面与落地页全部通过 `opencard-lint`/`taro-eslint`/`tsc`/构建；视图层严格只读消费 `useColorGame` 状态，无直接篡改核心数据。
@@ -426,12 +426,12 @@ flowchart TB
 ## 步骤 7：外部系统对接
 
 > **步骤编号**：步骤 7
-> **目标**：在服务端 `server/src/color-challenge/` 完成全态卡面下发、排行榜、真人异步 PK、全网口红翻车率及抖音内置 AI 毒评接入，且弱网/无权限/异常分支均有平滑兜底。
+> **目标**：在服务端 `server/src/color-challenge/` 完成全态卡面下发、排行榜、全网口红翻车率及抖音内置 AI 毒评接入，并完成日志脱敏、防刷防注入与异常兜底。
 
 ### 7.1 执行动作
-1. 实现 `server/src/color-challenge/color-challenge.service.ts`：复用同源 `buildDailyCardWarmupPack` 生成当日 3 题热身 + 全网翻车率全态 `CardData`（供 `ALL /api/dy_card/data` 返回）；维护全服日榜/总榜、2000 条上限的 PK 战书与 60 支口红翻车率累计。
-2. 实现 `server/src/color-challenge/ai-review.service.ts`：调用抖音平台内置文本模型 `@open-dy/ai_coding_sdk/ai_platform_llm`（`doubao-seed-2.0-lite-260215`，由平台网关托管鉴权无需外部 Key），结合本局得分/段位/连击/错题生成 1–2 句时尚主编毒舌点评；任何网络、超时或无模型权限异常均自动降级为对应段位静态金句。
-3. 注册 `ColorChallengeController` 路由：`POST /api/color-challenge/run-submit`、`GET /api/color-challenge/leaderboard`、`GET /api/color-challenge/pk/:code`、`POST /api/color-challenge/ai-review`，并通过路由一致性分析器校验（4 条客户端静态路由 100% 匹配）。
+1. 实现 `server/src/color-challenge/color-challenge.service.ts`：复用同源 `buildDailyCardWarmupPack` 生成当日 3 题热身 + 全网翻车率全态 `CardData`（供 `ALL /api/dy_card/data` 返回）；维护有界内存全服日榜/总榜（最近 7 天日榜 + 单桶 Top 500）与 60 支白名单口红翻车率统计（最小 20 样本门槛、服务端安全昵称与分数上限校验）。
+2. 实现 `server/src/color-challenge/ai-review.service.ts`：调用抖音平台内置文本模型 `@open-dy/ai_coding_sdk/ai_platform_llm`（`doubao-seed-2.0-lite-260215`），显式配置 `timeoutMs: 8000`、每分钟限流 6 次、仅由合法 `shadeId` 反查重构 Prompt 阻断注入、错误日志脱敏，异常自动降级为段位静态金句。
+3. 注册 `ColorChallengeController` 路由：`POST /api/color-challenge/run-submit`、`GET /api/color-challenge/leaderboard`、`POST /api/color-challenge/ai-review`；清理模板演示路由并脱敏 `logger.middleware.ts`（严禁打印 `x-dy-delegatetoken`）。
 
 ### 7.2 校验标准
 - [x] 动态探针 `/api/dy_card/data` 返回 `success=true`；前后端路由一致性校验通过；所有异步接口均含超时/异常兜底，不卡死主流程。
@@ -441,40 +441,28 @@ flowchart TB
 ## 步骤 8：整合联调 + 功能回归测试
 
 > **步骤编号**：步骤 8
-> **目标**：推送沙箱运行 `verify --full`、自动化操作卡面与落地页全流程并逐张人工检视截图，执行 7 项审美评分并修复发现的全部问题。
+> **目标**：完成真机与沙箱多轮回归、视觉走查及独立 Code Review 全部 P0/P1/P2 问题闭环。
 
-### 8.1 回归与视觉走查中发现并修复的 4 项问题
-1. **首页试色画布白屏竞态 Bug（高危已修复）**：首轮 `landing.png` 发现首页试色框仅显示底色未绘制口红。排查根因为 `useCanvas2D` 在 `useReady` 与页面 `useEffect` 双次触发 `initCanvas`，第二次重新赋值 `canvas.width = logicalWidth` 清空了已绘制内容。已升级 `src/lib/canvas-game.ts`（仅尺寸变化时重设 + 暴露递增 `canvasEpoch`），复测 `landing-v2.png` 首帧精准渲染 `#101 烂番茄红 · 镜面水光` 笔触与高光。
-2. **对局页题干与试色画布垂直空隙过大（已修复）**：首轮 `landing-play.png` 因外层 `flex-1 justify-between` 拉伸导致中间出现明显留白。改为紧凑 `flex-col gap-4` + 底部分割线，`landing-play-v2.png` 布局紧致且拇指热区舒适。
-3. **卡面第 3 题 3×3 矩阵偏小（已修复）**：`face-step3.png` 中矩阵受 `max-height: 28vh` 限制尺寸偏小；调整为 `66vw / max 48vh` 并居中对齐，`face-step3-v2.png` 单元格由 32px 增至 60px，饱满易点。
-4. **卡面热身结果页说明文案单字孤行折行（已修复）**：`face-result.png` 末字「评」单独折行；精简为 `6 大色系专场 · 60 支图鉴 · 全服日榜 · AI 毒评`，`face-result-v2.png` 单行完整居中呈现。
-
-### 8.2 7 项审美视觉评分表（终版截图复查）
-
-| 评估项 | 评分（1–5） | 视觉证据与观察（基于终版 `card.png` / `face-step3-v2.png` / `face-result-v2.png` / `landing-v2.png` / `landing-play-v2.png`） |
-| :--- | :---: | :--- |
-| **1. 主视觉** | **5 / 5** | Feed 顶部 5 支黑金丝绒高定口红放射构图吸睛；落地页首页与对局页 Canvas 2D 唇刷+4 种真实质地（水光/唇泥/哑光/缎光）试色笔触成为绝对视觉焦点 |
-| **2. 主题氛围** | **5 / 5** | 卡面深酒红丝绒（`#693033`）搭配香槟金徽章，落地页暖象牙底配玫瑰酒红主按钮，高定美妆实验室（PANTONE LAB）调性高度统一 |
-| **3. 背景利用** | **4.5 / 5** | Feed 9:16 算色遮罩与卡面半透明深酒红玻璃卡片自然衔接，上部 5 支口红完整露脸无遮挡，下部卡片与宿主「不感兴趣 / 测完整30秒」按钮协调过渡 |
-| **4. 层次与质感** | **4.5 / 5** | 清晰 1px 半透明描边圆角卡片、肤色试色台渐变、膏体色块双层边框、镜面高光与唇泥颗粒质感层次分明 |
-| **5. 文字处理** | **4.5 / 5** | 标题/副标题/色号字号层级拉开明显，高对比度易读；已修复结果页孤字折行，全页 0 截断溢出 |
-| **6. 交互反馈** | **4.5 / 5** | 卡面点击自动切题并展示翻车率/正误反馈（A→A→B→结果 3 步闭环实测跑通）；落地页点击立即切入 30s 倒计时，含边框闪烁、正误高亮、连击 Fever 变色、震动与 5 组短音效 |
-| **7. 记忆点** | **5 / 5** | 真实 60 支无商标热门色号 + 「全网 XX% 在此翻车」共鸣条 + 3×3 姐妹色微差矩阵 + 专属 AI 毒评与 6 位同题 PK 码，强社交分享钩子 |
+### 8.1 关键回归修复摘要
+1. 修复首页/对局页 Canvas 2D DPR 锐化、容器等比绘制与条件挂载 `autoInit`/`resetCanvas` 竞态；
+2. 收紧题型 A/B ΔE 梯度、消除合成项命名泄题与 Q31+ 曲线倒挂，全端移除无意义 `#302` 数字色号；
+3. 重构兴趣卡卡面高定试色台视觉与 300px 矮槽弹性布局，清除全部 OpenLynx 禁用 CSS；
+4. 重制 5 个 16-bit 22050Hz WAV 音效与 `onCanplay` 状态机，消除 0x00 直流爆音与首播静音竞态；
+5. 下线「6 位挑战码」与「保存战绩图」，保留更轻快的「转发好友同题 PK」直连闭环；
+6. 完成服务端日志脱敏、防 OOM/刷榜/Prompt 注入加固与模板死文件清理。
 
 ---
 
 ## 步骤 9：性能、规范检查 & 代码整改
 
 > **步骤编号**：步骤 9
-> **目标**：完成上线前 12 项门禁自查、资源体积审查与日志零报错确认。
+> **目标**：完成上线前门禁自查、资源体积审查与单测/同步全绿验证。
 
 ### 9.1 校验结果汇总
-- [x] `interest-card-cli verify --full`：**exitCode 0**（`feed-card`、`opencard`、`taro-tt`、`server`、前后端 4 条路由一致性、动态 `/api/dy_card/data` 全绿）。
-- [x] `interest-card-cli publish check --json`：**`canSubmit: true`**，全部 11 项检查（`eligibility / app_id / app_name / summary / app_icon / in_flight / code_version / app_config / feed_card / feed_assets / local_synced`）均为 `ok: true`（`codeVersion: V13`）。
-- [x] `interest-card-cli logs --errors --json`：`matched: 0, lines: []`（0 运行时报错）。
-- [x] `node scripts/sync-shared.mjs --check`：`OK: 1 card(s), 11 code file(s), 5 asset(s) in sync with shared/`。
-- [x] 资产体积审计：落地页本地图片最大 `empty.png` 8.3 KB，5 个 WAV 音效总计 9.5 KB，应用图标 200×200 PNG 43.8 KB，100% 远低于 100 KB 单图红线，无 `web-view`，无 Base64 内联膨胀。
-- [x] 12 项官方上线门禁对照（标题 9 字 ≤10、CTA 5 字 ≤6 且无“继续”、200×200 图标、操作 ≤3 步、清晰圆角边框、算色遮罩、无白屏死按钮）全部满足。
+- [x] `node scripts/sync-shared.mjs --check`：公共代码、5 个音频素材与 `card-data/types.ts` 100% 同步零漂移。
+- [x] `node --experimental-strip-types scripts/test-color-challenge-core.mjs`：独立单元测试全绿通过。
+- [x] `interest-card-cli verify --full`（`exitCode 0`）与 `publish check`（11/11 全绿，`canSubmit: true`）。
+- [x] 资产体积审计：5 个 16-bit WAV 音效总计 47.9 KB，应用图标 200×200 PNG 43.8 KB，无未引用死图，无 `web-view`。
 
 ---
 
@@ -484,28 +472,26 @@ flowchart TB
 
 | 模块层级 | 文件路径（相对仓库根目录） | 职责说明 |
 | :--- | :--- | :--- |
-| **公共纯数据引擎（SSOT）** | `shared/color-challenge-core/{types,shades.config,color-math,game-model,index}.ts` | 60 色号、CIEDE2000、口红色域守卫、双题型调度、30s 状态机、6 位 PK 码、卡面 3 步热身 |
-| **公共平台桥接与素材** | `shared/api/dy-microapp-bridge.ts`<br>`shared/assets/audio/{tap,correct,fever,wrong,finish}.wav`<br>`shared/assets/raw/lipstick-icon-1024.png`<br>`shared/assets/manifest.json` | 抖音存储/震动/亮屏/音效池/海报保存相册桥接；5 个预合成 WAV 短音与同步清单 |
-| **同步与单元测试脚本** | `scripts/sync-shared.mjs`<br>`scripts/test-color-challenge-core.mjs` | 一键同步与漂移校验；与源项目 60 色号 & 90 题确定性数值对拍测试 |
-| **视觉设计规范与外壳配置** | `01-lipstick-color-challenge/DESIGN.md`<br>`01-lipstick-color-challenge/feed/feed-card.json` | 高定酒红美妆设计规范；Feed 卡片配置（`#693033` 主色、背景 CDN、`PageURL`、CTA） |
-| **兴趣卡卡面（OpenCard）** | `01-lipstick-color-challenge/opencard/card-data/types.ts`<br>`01-lipstick-color-challenge/opencard/src/pages/index/{index.tsx,index.css}` | 3 步极速口红试炼 + 预览段位 + `preloadMiniApp` + 跳转交接 |
-| **落地页（Taro + React）** | `01-lipstick-color-challenge/src/hooks/use-color-game.ts`<br>`01-lipstick-color-challenge/src/services/color-challenge-api.ts`<br>`01-lipstick-color-challenge/src/lib/{canvas-game.ts,swatch-canvas.ts,dy-microapp-bridge.ts}`<br>`01-lipstick-color-challenge/src/components/ui/{button.tsx,input.tsx}`<br>`01-lipstick-color-challenge/src/pages/index/{index.tsx,index.config.ts}` | 30s 完整挑战主视图、4 质地试色画布、900×1200 战绩海报、60 支图鉴、PK 战书与全服日榜 |
-| **服务端（NestJS 开放域）** | `01-lipstick-color-challenge/server/src/color-challenge/{ai-review.service,color-challenge.service,color-challenge.controller,color-challenge.module}.ts`<br>`01-lipstick-color-challenge/server/src/card-data/{card-data.types,card-data.service,card-data.module}.ts` | `ALL /api/dy_card/data` 全态卡面下发、战绩提交、日榜/总榜、PK 战书、平台内置 AI 毒评 |
-| **项目文档** | `docs/migration-plan-color-challenge.md`<br>`docs/douyin-platform-capabilities.md`<br>`docs/interest-card-release-gate.md` | 10 步迁移报告、纯抖音平台能力手册、上线门禁自查清单 |
+| **公共纯数据引擎（SSOT）** | `shared/color-challenge-core/{types,shades.config,color-math,game-model,index}.ts` | 60 色号、CIEDE2000、口红色域守卫、双题型调度、30s 状态机、卡面 3 步热身 |
+| **公共平台桥接与素材** | `shared/api/dy-microapp-bridge.ts`<br>`shared/assets/audio/{tap,correct,fever,wrong,finish}.wav`<br>`shared/assets/raw/lipstick-icon-1024.png`<br>`shared/assets/manifest.json` | 抖音存储/震动/亮屏/分享/16-bit 音效轮询池；5 个 WAV 短音与同步清单 |
+| **同步与单元测试脚本** | `scripts/sync-shared.mjs`<br>`scripts/test-color-challenge-core.mjs` | 公共代码/素材与 `card-data/types.ts` 同步校验；零外部依赖核心单测 |
+| **视觉设计规范与外壳配置** | `01-lipstick-color-challenge/DESIGN.md`<br>`01-lipstick-color-challenge/feed/feed-card.json` | 高定酒红美妆设计规范；Feed 卡片配置（`#693033` 主色、背景 CDN、轻柔 BGM、`PageURL`、CTA） |
+| **兴趣卡卡面（OpenCard）** | `01-lipstick-color-challenge/opencard/card-data/types.ts`<br>`01-lipstick-color-challenge/opencard/src/pages/index/{index.tsx,index.css}` | 3 步极速口红试炼 + 预览段位 + 300px 矮槽适配 + `preloadMiniApp` + 双通道交接 |
+| **落地页（Taro + React）** | `01-lipstick-color-challenge/src/hooks/use-color-game.ts`<br>`01-lipstick-color-challenge/src/services/color-challenge-api.ts`<br>`01-lipstick-color-challenge/src/lib/{canvas-game.ts,swatch-canvas.ts,dy-microapp-bridge.ts}`<br>`01-lipstick-color-challenge/src/components/ui/button.tsx`<br>`01-lipstick-color-challenge/src/pages/index/{index.tsx,index.config.ts}` | 30s 完整挑战主视图、4 质地等比 DPR 试色画布、60 支图鉴、转发好友同题 PK 与全服日榜 |
+| **服务端（NestJS 开放域）** | `01-lipstick-color-challenge/server/src/color-challenge/{ai-review.service,color-challenge.service,color-challenge.controller,color-challenge.module}.ts`<br>`01-lipstick-color-challenge/server/src/card-data/{card-data.types,card-data.service,card-data.module}.ts`<br>`01-lipstick-color-challenge/server/src/{logger.middleware.ts,app.controller.ts,app.module.ts,main.ts}` | `ALL /api/dy_card/data` 全态卡面下发、战绩提交、有界日榜/总榜、安全 AI 毒评与脱敏日志 |
+| **项目文档与工程规范** | `GUIDELINES.md`<br>`docs/migration-plan-color-challenge.md`<br>`docs/douyin-platform-capabilities.md`<br>`docs/interest-card-release-gate.md` | 通用工程经验快照、10 步迁移交付报告、纯抖音平台能力手册、上线门禁自查清单 |
 
 ### 10.2 线上配置信息摘要
-- **项目名称**：`30秒口红色感挑战`
-- **Project ID**：`card_7715395038796221225_ext`
+- **项目名称**：`30秒口红色感挑战`（`card_7715395038796221225_ext`）
 - **AppID / CardAppID**：`tt34f94244aa898ade01` / `tt14e3625e8a93aac622`
 - **创作者中心详情页**：`https://creator.douyin.com/creator-micro/ai-application/project/detail/card_7715395038796221225_ext`
-- **当前已推送代码版本**：`V13`（`publish check` 全部通过，尚未 `publish submit`）
 
 ### 10.3 已知差异、遗留风险与后续维护注意事项
 
 | 编号 | 类型 | 说明与影响 | 建议后续动作 |
 | :---: | :---: | :--- | :--- |
-| **L-01** | **持久化存储（中）** | 沙箱当前未触发平台数据库初始化工具（`[mysql-gate] 未就绪`），因此 `ColorChallengeService` 当前采用内置 6 支热门色号翻车基线的**内存态存储**（支持全服日榜、PK 战书与翻车率实时读写，零崩溃）；但服务端容器重启后内存榜单与历史 PK 记录会清空 | 如需跨容器重启长期保留榜单与 PK 记录，可在创作者中心网页端为本项目初始化平台数据库后，将 `ColorChallengeService` 的 `Map` 替换为 MySQL/云数据库 Repository（实体字段已按步骤 3.1.2 预留） |
-| **L-02** | **内置 AI 模型真机配额（低）** | `AiReviewService` 已接入平台内置 `doubao-seed-2.0-lite-260215` 网关（0 外部 Key 成本）；若真机生产环境出现配额耗尽或响应超时，前端与服务端已做双层兜底，自动平滑回退至 9 档原版毒舌金句 | 上线后可在真机完整跑 1 局 30s 实测结算页 AI 点评返回延迟，必要时可调大/调小超时阈值 |
-| **L-03** | **Feed 背景音乐策略（低）** | 平台 `feed-card` 静态校验强制要求 `BgMusicUrl` 为非空 `https://` 链接，因此已选用抖音官方曲库轻快时尚器乐（而非留空） | 如需更换更贴合的 BGM，可在创作者中心背景音乐设置页直接替换 |
-| **L-04** | **真机终检与提审（必做）** | 沙箱浏览器已验证全部交互与视觉，但在正式提审前建议扫码体验真机触感震动、5 组短 WAV 音效与「保存 3:4 战绩海报到相册」权限弹窗 | 确认真机体验无误后，执行 `interest-card-cli publish submit` 提交抖音审核 |
+| **L-01** | **持久化存储（中）** | 沙箱当前未初始化平台数据库，服务端排行榜与翻车率采用有界内存态存储（容器重启后清空） | 如需跨容器重启长期保留榜单与统计，在创作者中心初始化平台数据库后替换 `ColorChallengeService` 底层存储 |
+| **L-02** | **内置 AI 模型配额（低）** | `AiReviewService` 已接入平台内置 `doubao-seed-2.0-lite-260215` 网关并配备 8s 超时、限流与静态金句兜底 | 上线后可在真机跑 1 局观察 AI 点评延迟 |
+| **L-03** | **Feed 背景音乐（低）** | `custom-card-schema.json` 强制要求 `BgMusicUrl` 非空 HTTPS，已替换为项目专属极轻柔环境纯音乐 | 如需进一步调整可在创作者中心背景音乐设置页直接替换 |
+| **L-04** | **真机终检与提审（必做）** | 推送最新版至沙箱后，建议真机扫码确认 16-bit 音效、震动与 300px 矮槽视觉 | 确认无误后执行 `interest-card-cli publish submit` 提交抖音审核 |
 
