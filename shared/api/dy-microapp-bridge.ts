@@ -103,6 +103,9 @@ interface AudioSlot {
   ready: boolean;
   pendingPlay: boolean;
   played: boolean;
+  onCanplayFn: () => void;
+  onPlayFn: () => void;
+  onErrorFn: (e: unknown) => void;
 }
 
 export class MiniappAudioPlayer {
@@ -155,24 +158,37 @@ export class MiniappAudioPlayer {
         pool = [];
         for (let i = 0; i < poolSize; i += 1) {
           const ctx = Taro.createInnerAudioContext();
-          const slot: AudioSlot = { ctx, ready: false, pendingPlay: false, played: false };
-          ctx.autoplay = false;
-          ctx.onCanplay(() => {
-            slot.ready = true;
-            if (slot.pendingPlay && this.enabled && !this.destroyed) {
+          const slot: AudioSlot = {
+            ctx,
+            ready: false,
+            pendingPlay: false,
+            played: false,
+            onCanplayFn: () => {
+              slot.ready = true;
+              if (slot.pendingPlay && this.enabled && !this.destroyed) {
+                slot.pendingPlay = false;
+                try {
+                  ctx.play();
+                } catch {
+                  // 忽略异步播放异常
+                }
+              }
+            },
+            onPlayFn: () => {
               slot.pendingPlay = false;
               slot.played = true;
-              try {
-                ctx.play();
-              } catch {
-                // 忽略异步播放异常
-              }
-            }
-          });
-          ctx.onError((e) => {
-            slot.pendingPlay = false;
-            console.error(LOG_TAG, `audio(${key}) error:`, e);
-          });
+            },
+            onErrorFn: (e: unknown) => {
+              slot.pendingPlay = false;
+              console.error(LOG_TAG, `audio(${key}) error:`, e);
+            },
+          };
+          ctx.autoplay = false;
+          ctx.onCanplay(slot.onCanplayFn);
+          if (typeof ctx.onPlay === 'function') {
+            ctx.onPlay(slot.onPlayFn);
+          }
+          ctx.onError(slot.onErrorFn);
           ctx.src = src;
           pool.push(slot);
         }
@@ -184,28 +200,19 @@ export class MiniappAudioPlayer {
       const slot = pool[idx % pool.length];
       this.cursors.set(key, (idx + 1) % pool.length);
 
-      if (slot.played) {
-        try {
-          slot.ctx.stop();
-        } catch {
-          // 忽略未播放时的 stop 异常
-        }
-      }
-
       if (slot.ready) {
+        if (slot.played) {
+          try {
+            slot.ctx.stop();
+          } catch {
+            // 忽略未播放时的 stop 异常
+          }
+        }
         slot.pendingPlay = false;
-        slot.played = true;
         slot.ctx.play();
       } else {
-        // 标记待播并尝试直调 play()；若端侧需等 onCanplay 才可播，由回调兜底触发
+        // 未就绪时仅置 pendingPlay，交由 onCanplay 真实触发首播（避免未解码时 play 被端侧静默丢弃）
         slot.pendingPlay = true;
-        try {
-          slot.ctx.play();
-          slot.played = true;
-          slot.pendingPlay = false;
-        } catch {
-          // 等待 onCanplay 回调消费 pendingPlay
-        }
       }
     } catch (err) {
       console.error(LOG_TAG, `audio(${key}) play failed:`, err);
@@ -233,6 +240,9 @@ export class MiniappAudioPlayer {
       for (const slot of pool) {
         slot.pendingPlay = false;
         try {
+          if (typeof slot.ctx.offCanplay === 'function') slot.ctx.offCanplay(slot.onCanplayFn);
+          if (typeof slot.ctx.offPlay === 'function') slot.ctx.offPlay(slot.onPlayFn);
+          if (typeof slot.ctx.offError === 'function') slot.ctx.offError(slot.onErrorFn);
           if (slot.played) slot.ctx.stop();
           slot.ctx.destroy();
         } catch {

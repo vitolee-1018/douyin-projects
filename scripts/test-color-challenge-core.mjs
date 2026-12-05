@@ -165,6 +165,23 @@ assert.equal(fin.snapshot.screen, 'RESULT');
 assert.ok(fin.report.score > 0);
 assert.equal(fin.report.mistakes.length, 1);
 
+// 6b. 校验异常数值边界与终态幂等（Infinity/NaN 拦截、finishRun 幂等、RESULT 态禁 advanceQuestion）
+const gamesAfterFin1 = fin.nextProfile.totalGames;
+const fin2 = engine.finishRun(fin.nextProfile, '20261205');
+assert.equal(fin2.nextProfile.totalGames, gamesAfterFin1, 'repeated finishRun must be idempotent');
+assert.equal(engine.advanceQuestion().snapshot.screen, 'RESULT', 'advanceQuestion must not revive RESULT state');
+
+const edgeEngine = new ColorChallengeEngine();
+const edgeStart = edgeEngine.startRun({ mode: 'pk', seed: Number.POSITIVE_INFINITY, family: 'all' });
+assert.ok(Number.isInteger(edgeStart.seed) && edgeStart.seed >= 1 && edgeStart.seed <= 262143, 'Infinity seed must fallback to valid integer');
+const timeBeforeNaNTick = edgeStart.timeLeft;
+assert.equal(edgeEngine.tick(Number.NaN).snapshot.timeLeft, timeBeforeNaNTick, 'NaN tick must not poison timeLeft');
+const edgeQ = edgeStart.currentQ;
+const edgeCorrectIdx = edgeQ.type === 'A' ? edgeQ.options.findIndex((o) => o.isCorrect) : edgeQ.oddIndex;
+edgeEngine.submitAnswer(edgeCorrectIdx, Number.NaN, []);
+const edgeFin = edgeEngine.finishRun(createDefaultProfile('edge-player'), '20261205');
+assert.ok(Number.isFinite(Number(edgeFin.report.avgReact)), 'NaN reactionSec must not poison avgReact');
+
 // 7. 校验卡面 3 步极速热身生成
 const warmup = buildDailyCardWarmupPack('20261205', {
   '101': { shadeId: '101', failRatePct: 78, confusedName: '赤茶橘棕' },

@@ -30,7 +30,22 @@ const ALLOWED_MODE_LABELS = new Set<string>([
 ]);
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_CALLS = 6;
+const RATE_LIMIT_ANON_MAX_CALLS = 30;
 const MAX_RATE_BUCKETS = 1000;
+const SAFE_LOGID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
+
+function sanitizeAiReviewText(raw: string): string {
+  const cleaned = raw
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[「"“'《\s]+|[」"”'》\s]+$/g, '')
+    .trim();
+  if (cleaned.length <= 120) return cleaned;
+  const sliced = cleaned.slice(0, 120);
+  const lastStop = Math.max(sliced.lastIndexOf('。'), sliced.lastIndexOf('！'), sliced.lastIndexOf('？'));
+  return lastStop >= 24 ? sliced.slice(0, lastStop + 1) : sliced;
+}
 
 function extractGeneratedText(response: AIPlatformOpenAPIResponse<GenerateResponseData>): string {
   if (!response || response.err_no !== 0 || !response.data) {
@@ -61,15 +76,22 @@ export interface AiReviewInput {
 export class AiReviewService {
   private readonly rateBuckets = new Map<string, number[]>();
 
-  private checkRateLimit(callerKey: string): boolean {
+  private checkRateLimit(callerKey: string, maxCalls: number): boolean {
     const now = Date.now();
     if (this.rateBuckets.size >= MAX_RATE_BUCKETS && !this.rateBuckets.has(callerKey)) {
-      const oldestKey = this.rateBuckets.keys().next().value;
-      if (oldestKey) this.rateBuckets.delete(oldestKey);
+      for (const [key, stamps] of this.rateBuckets.entries()) {
+        if (stamps.every((ts) => now - ts >= RATE_LIMIT_WINDOW_MS)) {
+          this.rateBuckets.delete(key);
+        }
+      }
+      if (this.rateBuckets.size >= MAX_RATE_BUCKETS) {
+        const oldestKey = this.rateBuckets.keys().next().value;
+        if (oldestKey) this.rateBuckets.delete(oldestKey);
+      }
     }
     const prev = this.rateBuckets.get(callerKey) || [];
     const recent = prev.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-    if (recent.length >= RATE_LIMIT_MAX_CALLS) {
+    if (recent.length >= maxCalls) {
       this.rateBuckets.set(callerKey, recent);
       return false;
     }
@@ -83,14 +105,16 @@ export class AiReviewService {
     openId?: string,
     delegateToken?: string,
     logid?: string,
+    clientIp?: string,
   ): Promise<{ ok: boolean; review?: string; source: 'ai' | 'fallback' }> {
     try {
       if (!input || typeof input !== 'object') {
         return { ok: false, source: 'fallback' };
       }
 
-      const callerKey = String(openId || 'anon').slice(0, 64);
-      if (!this.checkRateLimit(callerKey)) {
+      const callerKey = String(openId || clientIp || 'anon').slice(0, 64);
+      const maxCalls = callerKey === 'anon' ? RATE_LIMIT_ANON_MAX_CALLS : RATE_LIMIT_MAX_CALLS;
+      if (!this.checkRateLimit(callerKey, maxCalls)) {
         return { ok: false, source: 'fallback' };
       }
 
@@ -131,10 +155,11 @@ export class AiReviewService {
       ].join('\n');
 
       const isDev = process.env.APP_ENV === 'DEV';
+      const safeLogid = typeof logid === 'string' && SAFE_LOGID_RE.test(logid) ? logid : undefined;
       const client = new AIPlatformLLMClient({
         accessToken: isDev ? delegateToken : undefined,
         timeoutMs: 8000,
-        defaultHeaders: logid ? { 'x-tt-logid': logid } : undefined,
+        defaultHeaders: safeLogid ? { 'x-tt-logid': safeLogid } : undefined,
       });
 
       const req: GenerateRequest = {
@@ -149,9 +174,9 @@ export class AiReviewService {
       };
 
       const response = await client.generate(req);
-      const text = extractGeneratedText(response);
+      const text = sanitizeAiReviewText(extractGeneratedText(response));
       if (text) {
-        return { ok: true, review: text.slice(0, 120), source: 'ai' };
+        return { ok: true, review: text, source: 'ai' };
       }
       return { ok: false, source: 'fallback' };
     } catch (err: unknown) {

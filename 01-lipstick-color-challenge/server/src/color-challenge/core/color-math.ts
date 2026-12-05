@@ -268,13 +268,16 @@ function synthesizeLipstickColorAtDeltaE(
     { dL: 0.9, da: 0.3, db: 0.3 },
     { dL: -0.9, da: -0.3, db: -0.3 },
   ];
+  const minAcceptableDe = Math.max(2.1, targetDe * 0.88);
+  const earlyExitErr = Math.min(0.35, targetDe * 0.1);
   let best: { hex: string; realDe: number; err: number } | null = null;
+  let fallbackBest: { hex: string; realDe: number; err: number } | null = null;
 
   for (let k = 0; k < attempts.length; k += 1) {
     const u = attempts[k];
     let lo = 0.5;
     let hi = targetDe * 2.5;
-    for (let iter = 0; iter < 8; iter += 1) {
+    for (let iter = 0; iter < 10; iter += 1) {
       const mid = (lo + hi) / 2;
       const candLab: LabColor = {
         L: clamp(baseLab.L + u.dL * mid, 24, 78),
@@ -284,17 +287,26 @@ function synthesizeLipstickColorAtDeltaE(
       const rgb = labToRgb(candLab);
       const realLab = rgbToLab(rgb);
       const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+      const inLipstickGamut = hex !== baseHex && isRealisticLipstickLab(realLab, rgb);
+      if (!inLipstickGamut) {
+        // 越界立即向色域内回缩，禁止继续向外扩大 lo
+        hi = mid;
+        continue;
+      }
       const realDe = deltaE2000(baseLab, realLab);
       const err = Math.abs(realDe - targetDe);
-      if (hex !== baseHex && isRealisticLipstickLab(realLab, rgb) && (!best || err < best.err)) {
+      if (!fallbackBest || err < fallbackBest.err) {
+        fallbackBest = { hex, realDe, err };
+      }
+      if (realDe >= minAcceptableDe && (!best || err < best.err)) {
         best = { hex, realDe, err };
       }
       if (realDe < targetDe) lo = mid;
       else hi = mid;
     }
-    if (best && best.err <= 0.45) return best;
+    if (best && best.err <= earlyExitErr) return best;
   }
-  return best;
+  return best || fallbackBest;
 }
 
 function shuffleInPlace<T>(arr: T[], rng: () => number): T[] {
@@ -496,7 +508,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
     }
 
     if (chosen.length < 3) {
-      const fallback: Array<{ idx: number; shade: (typeof LIPSTICK_SHADES)[number]; de: number; dist: number }> = [];
+      const fallback: Array<{ idx: number; shade: (typeof LIPSTICK_SHADES)[number]; de: number; dist: number; sameFam: number }> = [];
       for (let fi = 0; fi < LIPSTICK_SHADES.length; fi += 1) {
         if (fi === idx) continue;
         fallback.push({
@@ -504,11 +516,13 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
           shade: LIPSTICK_SHADES[fi],
           de: shadeDeMatrix[idx][fi],
           dist: Math.abs(shadeDeMatrix[idx][fi] - (minDe + maxDe) / 2),
+          sameFam: isSingleFamily && LIPSTICK_SHADES[fi].family === target.family ? 0 : 1,
         });
       }
-      fallback.sort((a, b) => a.dist - b.dist);
+      fallback.sort((a, b) => a.sameFam - b.sameFam || a.dist - b.dist);
       for (let fk = 0; fk < fallback.length && chosen.length < 3; fk += 1) {
-        if (chosenHexes.indexOf(fallback[fk].shade.hex.toUpperCase()) === -1) {
+        const fIdx = fallback[fk].idx;
+        if (isDistinctEnough(shadeLabs[fIdx], fallback[fk].shade.hex)) {
           chosen.push({
             id: fallback[fk].shade.id,
             name: fallback[fk].shade.name,
@@ -517,6 +531,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
             isCorrect: false,
           });
           chosenHexes.push(fallback[fk].shade.hex.toUpperCase());
+          chosenLabs.push(shadeLabs[fIdx]);
         }
       }
     }

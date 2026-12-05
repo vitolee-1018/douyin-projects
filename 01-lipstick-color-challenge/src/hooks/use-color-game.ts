@@ -428,17 +428,16 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
       audioRef.current?.setEnabled(merged.soundEnabled);
     }
 
-    // 1. 解析好友转发带入的同题 PK 参数（强边界收敛 + 安全解码）
+    // 1. 解析好友转发带入的同题 PK 参数（严格校验合法整数 seed，非法参数直接忽略不建战书）
     if (query?.pkSeed) {
-      const rawSeed = Math.floor(Number(query.pkSeed));
-      const seedNum = Number.isFinite(rawSeed) ? Math.max(1, Math.min(262143, rawSeed)) : 0;
-      const rawScore = Math.round(Number(query.pkScore) || 0);
-      const scoreNum = Number.isFinite(rawScore) ? Math.max(0, Math.min(100000, rawScore)) : 0;
-      const rawFam = safeDecodeURIComponent(query.pkFamily, 'all') as ShadeFamilyKey;
-      const pkFamily: ShadeFamilyKey = VALID_FAMILIES.has(rawFam) ? rawFam : 'all';
-      if (seedNum >= 1) {
+      const rawSeed = Number(query.pkSeed);
+      if (Number.isInteger(rawSeed) && rawSeed >= 1 && rawSeed <= 262143) {
+        const rawScore = Math.round(Number(query.pkScore) || 0);
+        const scoreNum = Number.isFinite(rawScore) ? Math.max(0, Math.min(60000, rawScore)) : 0;
+        const rawFam = safeDecodeURIComponent(query.pkFamily, 'all') as ShadeFamilyKey;
+        const pkFamily: ShadeFamilyKey = VALID_FAMILIES.has(rawFam) ? rawFam : 'all';
         setPendingPk({
-          seed: seedNum,
+          seed: rawSeed,
           score: scoreNum,
           family: pkFamily,
           challengerNickname: safeDecodeURIComponent(query.pkName, '好友').slice(0, 20),
@@ -480,8 +479,19 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
   useDidHide(() => {
     isHiddenRef.current = true;
     hiddenAtMsRef.current = Date.now();
+    // 立即停止后台帧调度，确保后台 pending 渲染/帧任务为 0
+    cancelScheduledFrame();
     audioRef.current?.stopAll();
     setKeepScreenOnSafe(false);
+    // 清理短暂 UI 浮动提示定时器，避免后台异步 setState
+    if (deltaTimerRef.current) {
+      clearTimeout(deltaTimerRef.current);
+      deltaTimerRef.current = null;
+    }
+    if (unlockTimerRef.current) {
+      clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = null;
+    }
     // 切后台挂起未完成的切题定时器，避免后台自动切题
     if (nextTimerRef.current && pendingNextRef.current) {
       clearTimeout(nextTimerRef.current);
@@ -503,6 +513,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     if (cur.screen === 'PLAYING' || cur.screen === 'FEEDBACK_BRIEF') {
       lastTickMsRef.current = now;
       setKeepScreenOnSafe(true);
+      scheduleNextFrame(runTickLoop);
       if (pendingNextRef.current && !nextTimerRef.current) {
         const meta = pendingNextRef.current;
         scheduleNextTransition(meta.remainingMs, meta.shouldFinish, meta.expectedRunId);

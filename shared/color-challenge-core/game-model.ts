@@ -140,12 +140,16 @@ export class ColorChallengeEngine {
   }): GameStateSnapshot {
     const mode = params.mode;
     const family: ShadeFamilyKey = mode === 'daily' ? 'all' : params.family || 'all';
-    const seed =
-      typeof params.seed === 'number' && params.seed > 0
-        ? params.seed
-        : mode === 'daily'
-          ? getDailySeed()
-          : randomSeed18();
+    const hasValidSeed =
+      typeof params.seed === 'number' &&
+      Number.isInteger(params.seed) &&
+      params.seed >= 1 &&
+      params.seed <= 262143;
+    const seed = hasValidSeed
+      ? (params.seed as number)
+      : mode === 'daily'
+        ? getDailySeed()
+        : randomSeed18();
 
     this.scheduler = createQuestionScheduler(seed, family);
     this.state = {
@@ -181,7 +185,9 @@ export class ColorChallengeEngine {
     }
 
     this.state.locked = true;
-    const reactionSec = Math.max(0.05, reactionSecRaw);
+    const reactionSec = Number.isFinite(reactionSecRaw)
+      ? Math.max(0.05, Math.min(60, reactionSecRaw))
+      : 1.0;
 
     let isCorrect = false;
     let pickedShadeId: string | undefined;
@@ -317,10 +323,14 @@ export class ColorChallengeEngine {
     };
   }
 
-  /** 切入下一题（对应原版 advanceQuestion） */
+  /** 切入下一题（仅在 PLAYING / FEEDBACK_BRIEF 态允许推进） */
   advanceQuestion(): { snapshot: GameStateSnapshot; finished: boolean } {
-    if (this.state.timeLeft <= 0 || !this.scheduler) {
-      return { snapshot: this.getSnapshot(), finished: true };
+    if (
+      (this.state.screen !== 'PLAYING' && this.state.screen !== 'FEEDBACK_BRIEF') ||
+      this.state.timeLeft <= 0 ||
+      !this.scheduler
+    ) {
+      return { snapshot: this.getSnapshot(), finished: this.state.screen !== 'HOME' };
     }
     this.state.qNum += 1;
     this.state.currentQ = this.scheduler.nextQuestion(this.state.qNum);
@@ -329,23 +339,30 @@ export class ColorChallengeEngine {
     return { snapshot: this.getSnapshot(), finished: false };
   }
 
-  /** 帧更新扣时（单帧 dt 硬限幅 <= 0.1s；FEEDBACK_BRIEF 与 locked 切题过渡期间不扣表） */
+  /** 帧更新扣时（单帧 dt 硬限幅 <= 0.1s；NaN/非有限数直接忽略；FEEDBACK_BRIEF 与 locked 过渡期不扣表） */
   tick(dtSec: number): { snapshot: GameStateSnapshot; finished: boolean } {
-    if (this.state.screen !== 'PLAYING' || this.state.locked) {
+    if (this.state.screen !== 'PLAYING' || this.state.locked || !Number.isFinite(dtSec) || dtSec <= 0) {
       return { snapshot: this.getSnapshot(), finished: false };
     }
-    const clampedDt = Math.min(0.1, Math.max(0, dtSec));
+    const clampedDt = Math.min(0.1, dtSec);
     this.state.timeLeft = Math.max(0, this.state.timeLeft - clampedDt);
     const finished = this.state.timeLeft <= 0;
     return { snapshot: this.getSnapshot(), finished };
   }
 
-  /** 结算本局并更新档案（对应原版 finishGame） */
+  /** 结算本局并更新档案（幂等守卫：已在 RESULT 态重复调用直接返回既有战报，不重复累加 totalGames） */
   finishRun(profile: PlayerProfile, dateKey?: string): {
     snapshot: GameStateSnapshot;
     report: ResultReport;
     nextProfile: PlayerProfile;
   } {
+    if (this.state.screen === 'RESULT' && this.state.lastReport) {
+      return {
+        snapshot: this.getSnapshot(),
+        report: this.state.lastReport,
+        nextProfile: profile,
+      };
+    }
     this.state.locked = true;
     this.state.screen = 'RESULT';
 

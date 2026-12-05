@@ -834,11 +834,19 @@ export default function IndexPage() {
               <View className="flex flex-row gap-2.5">
                 <View
                   className="flex-1 py-3 rounded-xl bg-stone-900 flex items-center justify-center"
-                  onClick={() =>
-                    game.startGame(report.mode === 'daily' ? 'daily' : 'endless', {
-                      family: report.family,
-                    })
-                  }
+                  onClick={() => {
+                    if (report.mode === 'pk') {
+                      game.startGame('pk', {
+                        seed: report.seed,
+                        pkTarget: report.pkTarget,
+                        family: report.family,
+                      });
+                    } else {
+                      game.startGame(report.mode === 'daily' ? 'daily' : 'endless', {
+                        family: report.family,
+                      });
+                    }
+                  }}
                 >
                   <Text className="text-sm font-bold text-white">再来一局</Text>
                 </View>

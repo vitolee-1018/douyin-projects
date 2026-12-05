@@ -169,27 +169,34 @@ export function useCanvas2D(options: Canvas2DOptions) {
 }
 
 export function useFrameScheduler() {
-  const rafRef = useRef<number>(0)
+  const rafRef = useRef<number | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const scheduleNextFrame = useCallback((callback: FrameRequestCallback) => {
-    if (typeof requestAnimationFrame === "function") {
-      rafRef.current = requestAnimationFrame(callback)
-      return
-    }
-    timerRef.current = setTimeout(() => callback(Date.now()), 16)
-  }, [])
-
   const cancelScheduledFrame = useCallback(() => {
-    if (typeof cancelAnimationFrame === "function" && rafRef.current) {
+    if (rafRef.current !== null && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(rafRef.current)
     }
-    rafRef.current = 0
-    if (timerRef.current) {
+    rafRef.current = null
+    if (timerRef.current !== null) {
       clearTimeout(timerRef.current)
       timerRef.current = null
     }
   }, [])
+
+  const scheduleNextFrame = useCallback((callback: FrameRequestCallback) => {
+    cancelScheduledFrame()
+    if (typeof requestAnimationFrame === "function" && typeof cancelAnimationFrame === "function") {
+      rafRef.current = requestAnimationFrame((ts) => {
+        rafRef.current = null
+        callback(ts)
+      })
+      return
+    }
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null
+      callback(Date.now())
+    }, 16)
+  }, [cancelScheduledFrame])
 
   useEffect(() => cancelScheduledFrame, [cancelScheduledFrame])
 
