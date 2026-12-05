@@ -44,11 +44,13 @@ export function useCanvas2D(options: Canvas2DOptions) {
   })
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedRef = useRef(true)
+  const queryGenRef = useRef(0)
   const [canvasReady, setCanvasReady] = useState(false)
   const [canvasInitFailed, setCanvasInitFailed] = useState(false)
   const [canvasEpoch, setCanvasEpoch] = useState(0)
 
   const resetCanvas = useCallback(() => {
+    queryGenRef.current += 1
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current)
       retryTimerRef.current = null
@@ -59,28 +61,29 @@ export function useCanvas2D(options: Canvas2DOptions) {
     setCanvasInitFailed(false)
   }, [])
 
-  const initCanvas = useCallback((attempt = 0) => {
+  const initCanvas = useCallback((attempt = 0, existingGen?: number) => {
     if (!mountedRef.current) return
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current)
       retryTimerRef.current = null
     }
+    const gen = existingGen ?? ++queryGenRef.current
     const query = Taro.createSelectorQuery()
     query.select(`#${canvasId}`).fields({ node: true, size: true })
     query.select(`#${canvasId}`).boundingClientRect()
     query.exec((res: any[]) => {
-      if (!mountedRef.current) return
+      if (!mountedRef.current || gen !== queryGenRef.current) return
       const canvasInfo = res?.[0]
       const rect = res?.[1]
       const canvas = canvasInfo?.node
 
       const retry = () => {
-        if (!mountedRef.current) return
+        if (!mountedRef.current || gen !== queryGenRef.current) return
         if (attempt >= retryLimit) {
           setCanvasInitFailed(true)
           return
         }
-        retryTimerRef.current = setTimeout(() => initCanvas(attempt + 1), retryDelayMs)
+        retryTimerRef.current = setTimeout(() => initCanvas(attempt + 1, gen), retryDelayMs)
       }
 
       if (!canvas) {
@@ -145,6 +148,7 @@ export function useCanvas2D(options: Canvas2DOptions) {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      queryGenRef.current += 1
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current)
         retryTimerRef.current = null

@@ -150,9 +150,11 @@ export function drawLipstickSwatch(
   }
   ctx.restore();
 
-  // 5. 左侧极简黑金唇釉植绒刷头剪影
+  // 5. 左侧极简黑金唇釉植绒刷头剪影（按窄屏画布宽等比缩放，防止 320px 屏左端裁切）
   ctx.save();
+  const brushScale = Math.min(1, W / 320);
   ctx.translate(Math.round(W * 0.145), Math.round(H * 0.5));
+  ctx.scale(brushScale, brushScale);
   ctx.rotate(-0.24);
   ctx.fillStyle = '#1D1917';
   ctx.fillRect(-52, -4, 34, 8);

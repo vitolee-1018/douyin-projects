@@ -6,7 +6,7 @@
   height: 100%;
   margin: 0;
   padding: 2vh 3.8vw;
-  background: var(--widget-bg);
+  background-color: var(--widget-bg);
   border: 1px solid var(--line-default);
   border-radius: 12px;
   overflow: hidden;
@@ -40,7 +40,7 @@
   flex-shrink: 0;
 }
 
-/* 顶部进度与翻车率共鸣栏（严禁 justify-content: space-between，改用左区 flex: 1 撑开） */
+/* 顶部进度与翻车率共鸣栏 */
 .cc-header {
   display: flex;
   flex-direction: row;
@@ -66,20 +66,21 @@
 }
 
 .cc-dot {
+  flex: 0 0 auto;
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.24);
+  background-color: rgba(255, 255, 255, 0.24);
   margin-left: 5px;
 }
 
 .cc-dot-done {
-  background: rgba(248, 223, 163, 0.65);
+  background-color: rgba(248, 223, 163, 0.65);
 }
 
 .cc-dot-active {
   width: 16px;
-  background: #f8dfa3;
+  background-color: #f8dfa3;
 }
 
 .cc-step-pill {
@@ -88,7 +89,7 @@
   justify-content: center;
   padding: 2px 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.2);
   flex: 0 0 auto;
   margin-right: 6px;
@@ -106,7 +107,7 @@
   align-items: center;
   padding: 2px 9px;
   border-radius: 999px;
-  background: rgba(198, 155, 83, 0.22);
+  background-color: rgba(198, 155, 83, 0.22);
   border: 1px solid rgba(240, 207, 133, 0.42);
   flex: 0 1 auto;
 }
@@ -159,7 +160,7 @@
   padding: 10px 12px;
   margin-bottom: 1.2vh;
   border-radius: 14px;
-  background: linear-gradient(160deg, rgba(255, 240, 232, 0.14) 0%, rgba(28, 10, 14, 0.34) 100%);
+  background-image: linear-gradient(160deg, rgba(255, 240, 232, 0.14) 0%, rgba(28, 10, 14, 0.34) 100%);
   border: 1px solid rgba(248, 223, 163, 0.28);
 }
 
@@ -177,7 +178,6 @@
   font-size: 11px;
   font-weight: 600;
   line-height: 15px;
-  letter-spacing: 1px;
   flex: 1 1 0;
   min-width: 0;
   white-space: nowrap;
@@ -196,7 +196,7 @@
   min-height: 44px;
   padding: 8px 12px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #f3dfd0 0%, #ead0be 58%, #e0bfa9 100%);
+  background-image: linear-gradient(135deg, #f3dfd0 0%, #ead0be 58%, #e0bfa9 100%);
   border: 1px solid rgba(255, 255, 255, 0.42);
   box-shadow: 0 4px 14px rgba(18, 6, 9, 0.22);
 }
@@ -206,6 +206,7 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
+  flex: 0 0 auto;
   width: 82%;
   height: 36px;
   padding: 6px 14px;
@@ -214,10 +215,11 @@
 }
 
 .cc-swatch-gloss {
+  flex: 0 0 auto;
   width: 64%;
   height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.46);
+  background-color: rgba(255, 255, 255, 0.46);
 }
 
 .cc-finish-tag {
@@ -226,7 +228,7 @@
   justify-content: center;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(29, 25, 23, 0.56);
+  background-color: rgba(29, 25, 23, 0.56);
   border: 1px solid rgba(248, 223, 163, 0.35);
   flex: 0 0 auto;
 }
@@ -266,7 +268,7 @@
   min-height: 44px;
   padding: 7px 9px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
@@ -275,12 +277,12 @@
 }
 
 .cc-opt-ok {
-  background: rgba(19, 193, 90, 0.28);
+  background-color: rgba(19, 193, 90, 0.28);
   border: 1.5px solid #3ce081;
 }
 
 .cc-opt-err {
-  background: rgba(254, 44, 85, 0.28);
+  background-color: rgba(254, 44, 85, 0.28);
   border: 1.5px solid #ff6b86;
 }
 
@@ -300,10 +302,11 @@
 }
 
 .cc-opt-chip-sheen {
+  flex: 0 0 auto;
   width: 65%;
   height: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.45);
+  background-color: rgba(255, 255, 255, 0.45);
 }
 
 .cc-opt-meta {
@@ -324,7 +327,7 @@
   text-overflow: ellipsis;
 }
 
-/* 题型 B：姐妹色矩阵（父级 justify-content: center 替代 margin-*: auto） */
+/* 题型 B：姐妹色矩阵（固定 148px 方形：3×3 每格精确 44px 热区且 300px 矮槽不溢出） */
 .cc-stage-b {
   display: flex;
   flex-direction: column;
@@ -339,7 +342,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 1.2vh;
+  margin-bottom: 8px;
   flex: 0 0 auto;
 }
 
@@ -354,13 +357,12 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 56vw;
-  height: 56vw;
-  max-height: 44vh;
-  max-width: 44vh;
-  padding: 6px;
+  flex: 0 0 auto;
+  width: 148px;
+  height: 148px;
+  padding: 4px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.14);
 }
 
 .cc-matrix-row {
@@ -372,7 +374,7 @@
 }
 
 .cc-matrix-row-gap {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .cc-matrix-cell {
@@ -385,7 +387,7 @@
 }
 
 .cc-matrix-cell-gap {
-  margin-left: 6px;
+  margin-left: 4px;
 }
 
 .cc-matrix-ok {
@@ -458,6 +460,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   padding: 5px 16px;
   border-radius: 999px;
   margin-bottom: 10px;
@@ -472,6 +475,7 @@
 }
 
 .cc-result-title {
+  flex: 0 0 auto;
   color: #f8dfa3;
   font-size: 22px;
   font-weight: 700;
@@ -481,6 +485,7 @@
 }
 
 .cc-result-comment {
+  flex: 0 0 auto;
   color: #ffffff;
   font-size: 13px;
   font-weight: 400;
@@ -490,6 +495,7 @@
 }
 
 .cc-result-sub {
+  flex: 0 0 auto;
   color: rgba(255, 255, 255, 0.7);
   font-size: 11px;
   font-weight: 400;
@@ -516,7 +522,7 @@
   height: 42px;
   padding: 0 14px;
   border-radius: 12px;
-  background: #ffffff;
+  background-color: #ffffff;
   margin-right: 8px;
 }
 
@@ -537,7 +543,7 @@
   height: 42px;
   padding: 0 10px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
 

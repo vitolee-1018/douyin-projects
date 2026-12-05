@@ -28,6 +28,7 @@ import {
   MiniappAudioPlayer,
   enableShareMenuSafe,
   readStorageJson,
+  removeStorageSafe,
   setKeepScreenOnSafe,
   showToastSafe,
   vibrateShortSafe,
@@ -462,10 +463,16 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
         selectedFamily: fam,
         timestamp: Date.now(),
       });
+      removeStorageSafe(WARMUP_HANDOFF_KEY);
     } else {
       const handoff = readStorageJson<WarmupHandoffPayload>(WARMUP_HANDOFF_KEY);
-      if (handoff && Date.now() - handoff.timestamp < 30 * 60 * 1000) {
-        setWarmupBanner(handoff);
+      if (handoff) {
+        removeStorageSafe(WARMUP_HANDOFF_KEY);
+        if (Date.now() - handoff.timestamp < 30 * 60 * 1000) {
+          const fam = VALID_FAMILIES.has(handoff.selectedFamily) ? handoff.selectedFamily : 'all';
+          setSelectedFamily(fam);
+          setWarmupBanner({ ...handoff, selectedFamily: fam });
+        }
       }
     }
   });

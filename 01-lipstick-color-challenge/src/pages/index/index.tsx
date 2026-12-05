@@ -9,6 +9,7 @@ import { View, Text, Canvas, ScrollView } from '@tarojs/components';
 import { useShareAppMessage } from '@tarojs/taro';
 import { CustomNavSpace } from '@/components/custom-nav-space';
 import { UiButton } from '@/components/ui/button';
+import { useCustomNavLayout } from '@/hooks/use-custom-nav-layout';
 import { useCanvas2D } from '@/lib/canvas-game';
 import { drawLipstickSwatch } from '@/lib/swatch-canvas';
 import { useColorGame } from '@/hooks/use-color-game';
@@ -52,6 +53,15 @@ const MATRIX_GRID_COLS: Record<number, string> = {
 export default function IndexPage() {
   const game = useColorGame(AUDIO_SOURCES);
   const { snapshot, profile, selectedFamily } = game;
+  const navLayout = useCustomNavLayout();
+  const modalPaddingTopStyle = useMemo(
+    () => ({ paddingTop: `${Math.max(navLayout.paddingTop + 12, 88)}px` }),
+    [navLayout.paddingTop],
+  );
+  const safeBottomStyle = useMemo(
+    () => ({ paddingBottom: 'calc(env(safe-area-inset-bottom) + 20px)' }),
+    [],
+  );
 
   const [previewShade, setPreviewShade] = useState<LipstickShade>(LIPSTICK_SHADES[0]);
   const [collectionOpen, setCollectionOpen] = useState(false);
@@ -177,7 +187,7 @@ export default function IndexPage() {
       {/* 1. HOME 首页视图 */}
       {snapshot.screen === 'HOME' ? (
         <ScrollView scrollY className="flex-1 min-h-0 w-full">
-          <View className="px-4 pb-6 pt-2 min-h-full flex flex-col justify-between gap-4">
+          <View className="px-4 pt-2 flex flex-col gap-3.5" style={safeBottomStyle}>
             <View className="flex flex-col gap-3">
               <View className="flex flex-row items-center justify-between">
                 <View className="flex flex-col">
@@ -408,7 +418,7 @@ export default function IndexPage() {
       {/* 2. PLAYING / FEEDBACK_BRIEF 30s 实时对局视图（兼容小屏滚动与超长屏均衡布局） */}
       {isPlayingView && snapshot.currentQ ? (
         <ScrollView scrollY className="flex-1 min-h-0 w-full">
-          <View className="px-4 pb-6 pt-2 min-h-full flex flex-col justify-between gap-3">
+          <View className="px-4 pt-2 flex flex-col gap-3.5" style={safeBottomStyle}>
             <View className="flex flex-col gap-3">
               <View className="flex flex-row items-center justify-between">
                 <View className="px-3 py-1 rounded-full bg-white border border-stone-200" onClick={game.quitToHome}>
@@ -689,7 +699,7 @@ export default function IndexPage() {
       {/* 3. RESULT 高定战报视图 */}
       {snapshot.screen === 'RESULT' && report ? (
         <ScrollView scrollY className="flex-1 min-h-0 w-full">
-          <View className="px-4 pb-10 pt-2 flex flex-col gap-3">
+          <View className="px-4 pt-2 flex flex-col gap-3" style={safeBottomStyle}>
             <View className="rounded-2xl bg-white border border-stone-200 overflow-hidden shadow-sm">
               <View className="p-4 flex flex-col justify-between gap-4" style={{ backgroundColor: report.tierHex }}>
                 <View className="flex flex-row items-center justify-between">
@@ -850,14 +860,16 @@ export default function IndexPage() {
         </ScrollView>
       ) : null}
 
-      {/* 4. 弹层 A：60 支口红图鉴（预留顶部安全区 + 点击遮罩关闭 + 弹性滚动） */}
+      {/* 4. 弹层 A：60 支口红图鉴（动态避让顶部胶囊 + 点击遮罩关闭 + 底部安全区） */}
       {collectionOpen ? (
         <View
-          className="fixed inset-0 z-50 bg-black/50 pt-24 flex flex-col justify-end"
+          className="fixed inset-0 z-50 bg-black/50 flex flex-col justify-end"
+          style={modalPaddingTopStyle}
           onClick={() => setCollectionOpen(false)}
         >
           <View
-            className="w-full h-full bg-amber-50 rounded-t-2xl p-4 pb-8 flex flex-col gap-3 overflow-hidden"
+            className="w-full h-full bg-amber-50 rounded-t-2xl p-4 flex flex-col gap-3 overflow-hidden"
+            style={safeBottomStyle}
             onClick={(e) => e.stopPropagation()}
           >
             <View className="flex flex-row items-center justify-between shrink-0">
@@ -944,11 +956,13 @@ export default function IndexPage() {
       {/* 5. 弹层 B：全服日榜 / 总榜 */}
       {rankModalOpen ? (
         <View
-          className="fixed inset-0 z-50 bg-black/50 pt-28 flex flex-col justify-end"
+          className="fixed inset-0 z-50 bg-black/50 flex flex-col justify-end"
+          style={modalPaddingTopStyle}
           onClick={() => setRankModalOpen(false)}
         >
           <View
-            className="w-full h-full bg-amber-50 rounded-t-2xl p-4 pb-8 flex flex-col gap-3 overflow-hidden"
+            className="w-full h-full bg-amber-50 rounded-t-2xl p-4 flex flex-col gap-3 overflow-hidden"
+            style={safeBottomStyle}
             onClick={(e) => e.stopPropagation()}
           >
             <View className="flex flex-row items-center justify-between shrink-0">

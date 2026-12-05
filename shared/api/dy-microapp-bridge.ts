@@ -35,6 +35,16 @@ export function writeStorageJson(key: string, value: unknown): boolean {
   }
 }
 
+export function removeStorageSafe(key: string): void {
+  try {
+    if (typeof Taro.removeStorageSync === 'function') {
+      Taro.removeStorageSync(key);
+    }
+  } catch {
+    // 静默降级
+  }
+}
+
 // =========================================================
 // 2. 震动反馈（60ms 节流）
 // =========================================================

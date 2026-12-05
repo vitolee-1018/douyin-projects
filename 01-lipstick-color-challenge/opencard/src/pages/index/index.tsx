@@ -31,6 +31,7 @@ export default function IndexPage() {
   const miniAppShownRef = useRef(false);
   const miniAppPreloadAttemptedRef = useRef(false);
   const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readyFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [cardData, setCardData] = useState<CardData | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -48,6 +49,10 @@ export default function IndexPage() {
       if (stepTimerRef.current) {
         clearTimeout(stepTimerRef.current);
         stepTimerRef.current = null;
+      }
+      if (readyFallbackTimerRef.current) {
+        clearTimeout(readyFallbackTimerRef.current);
+        readyFallbackTimerRef.current = null;
       }
     };
   }, []);
@@ -109,6 +114,10 @@ export default function IndexPage() {
     const data = args[1] as OpenCardLoadData | undefined;
     loadDataRef.current = extractOpenCardLoadData(query, data);
     loadedRef.current = true;
+    if (readyFallbackTimerRef.current) {
+      clearTimeout(readyFallbackTimerRef.current);
+      readyFallbackTimerRef.current = null;
+    }
     tryBootstrapCardData();
   });
 
@@ -120,8 +129,14 @@ export default function IndexPage() {
 
   useReady(() => {
     miniAppReadyRef.current = true;
-    // 兜底：极端环境若未先触发 useLoad，在 useReady 强制启动一次
-    tryBootstrapCardData(true);
+    // 延迟 120ms 兜底：避免极端容器下 useReady 早于 useLoad 抢跑跳过宿主预取数据
+    if (!bootstrappedRef.current && !loadedRef.current && !readyFallbackTimerRef.current) {
+      readyFallbackTimerRef.current = setTimeout(() => {
+        readyFallbackTimerRef.current = null;
+        if (!mountedRef.current || bootstrappedRef.current) return;
+        tryBootstrapCardData(true);
+      }, 120);
+    }
     tryPreloadMiniApps();
   });
 
@@ -131,7 +146,7 @@ export default function IndexPage() {
   });
 
   const saveWarmupHandoff = useCallback(
-    (finalCorrect: number, previewTitle: string) => {
+    (finalCorrect: number, previewTitle: string, completedSteps?: number) => {
       const taro = taroRef.current;
       if (!taro || !cardData) return;
       try {
@@ -140,7 +155,7 @@ export default function IndexPage() {
           JSON.stringify({
             dateKey: cardData.views.initial.dateKey,
             correctCount: finalCorrect,
-            totalSteps: cardData.views.initial.steps.length,
+            totalSteps: completedSteps ?? cardData.views.initial.steps.length,
             previewTitle,
             selectedFamily: 'all',
             timestamp: Date.now(),
@@ -196,11 +211,10 @@ export default function IndexPage() {
 
       const steps = cardData.views.initial.steps;
       const isLastStep = stepIdx >= steps.length - 1;
-      if (isLastStep) {
-        const tiers = cardData.views.result.previewTiers;
-        const matched = tiers[Math.min(tiers.length - 1, nextCorrect)] || tiers[0];
-        saveWarmupHandoff(nextCorrect, matched.title);
-      }
+      const tiers = cardData.views.result.previewTiers;
+      const matched = tiers[Math.min(tiers.length - 1, nextCorrect)] || tiers[0];
+      // 每答一题即时同步进度至 storage，确保中途点宿主底部 CTA 也能连续带入热身战绩
+      saveWarmupHandoff(nextCorrect, isLastStep ? matched.title : `热身进行中`, stepIdx + 1);
 
       if (stepTimerRef.current) clearTimeout(stepTimerRef.current);
       stepTimerRef.current = setTimeout(() => {
@@ -222,6 +236,11 @@ export default function IndexPage() {
     if (stepTimerRef.current) {
       clearTimeout(stepTimerRef.current);
       stepTimerRef.current = null;
+    }
+    try {
+      taroRef.current?.removeStorageSync?.(WARMUP_HANDOFF_KEY);
+    } catch {
+      // 忽略清理异常
     }
     setPhase('quiz');
     setStepIdx(0);
@@ -311,9 +330,7 @@ export default function IndexPage() {
         ) : phase === 'result' ? (
           <View className="cc-result-inner">
             <View className="cc-result-swatch-bar" style={{ backgroundColor: matchedTier.accentHex }}>
-              <Text className="cc-result-score-text">
-                答对 {correctCount} / {steps.length} 题
-              </Text>
+              <Text className="cc-result-score-text">{`答对 ${correctCount} / ${steps.length} 题`}</Text>
             </View>
             <Text className="cc-result-title">{matchedTier.title}</Text>
             <Text className="cc-result-comment">{matchedTier.comment}</Text>
@@ -397,9 +414,7 @@ export default function IndexPage() {
             ) : (
               <View className="cc-stage-b">
                 <View className="cc-matrix-meta">
-                  <Text className="cc-matrix-meta-text">
-                    {activeStep.shadeName} · {activeStep.difficultyLabel}
-                  </Text>
+                  <Text className="cc-matrix-meta-text">{`${activeStep.shadeName} · ${activeStep.difficultyLabel}`}</Text>
                 </View>
                 <View className="cc-matrix-grid">
                   {matrixIndices.map((rowIdx) => (
@@ -417,6 +432,7 @@ export default function IndexPage() {
                         return (
                           <View
                             key={cellIdx}
+                            ariaLabel={`第${rowIdx + 1}行第${colIdx + 1}列色块`}
                             className={colIdx > 0 ? `${cellCls} cc-matrix-cell-gap` : cellCls}
                             style={{ backgroundColor: isOdd ? activeStep.oddHex : activeStep.baseHex }}
                             onClick={() => handlePickOption(activeStep, cellIdx)}
