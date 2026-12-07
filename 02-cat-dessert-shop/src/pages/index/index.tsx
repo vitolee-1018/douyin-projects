@@ -85,7 +85,7 @@ import {
   type CatHitTarget,
 } from '@/lib/bakery-painter';
 import { useCanvas2D, useFrameScheduler } from '@/lib/canvas-game';
-import { getPointerPoint } from '@/lib/pointer';
+import { getCanvasLocalPoint } from '@/lib/pointer';
 import {
   createBakeryAudioPlayer,
   enableShareMenuSafe,
@@ -138,6 +138,7 @@ export default function IndexPage() {
 
   const hiddenRef = useRef(false);
   const loopActiveRef = useRef(false);
+  const lastBoardTouchEndAtRef = useRef(0);
   const mountedRef = useRef(true);
   const lastActionAtRef = useRef(initialNow);
   const lastShopDrawAtRef = useRef(0);
@@ -147,6 +148,7 @@ export default function IndexPage() {
   const tickIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const boardMetricsRef = useRef<BoardLayoutMetrics | null>(null);
+  const paintFrameNowRef = useRef<(forceShop?: boolean, forceBoard?: boolean) => void>(() => {});
   const catHitTargetsRef = useRef<CatHitTarget[]>([]);
   const visitDataRef = useRef<VisitSnapshotParsed | null>(null);
   const shopArtRef = useRef<ArtBundle>(createEmptyArtBundle());
@@ -186,6 +188,7 @@ export default function IndexPage() {
     boardDirtyRef.current = true;
     setNowMs(Date.now());
     setRenderTick((v) => v + 1);
+    paintFrameNowRef.current(false, true);
   }, []);
 
   const persistNow = useCallback(() => {
@@ -392,6 +395,8 @@ export default function IndexPage() {
     [boardCanvas.canvasRectRef, boardCanvas.ctxRef, shopCanvas.canvasRectRef, shopCanvas.ctxRef],
   );
 
+  paintFrameNowRef.current = paintFrameNow;
+
   // 加载水彩原画图集到两个 Canvas
   useEffect(() => {
     if (!shopCanvas.canvasReady || !shopCanvas.canvasRef.current) return;
@@ -508,15 +513,13 @@ export default function IndexPage() {
     forceUiRefresh();
   });
 
-  // 棋盘坐标命中换算
+  // 棋盘坐标命中换算（同时正确处理真机 Canvas 局部坐标 touch.x/y 与视口坐标 clientX/detail.x）
   const getCellFromTouch = useCallback(
     (e: any): { idx: number; x: number; y: number } | null => {
-      const pt = getPointerPoint(e);
+      const local = getCanvasLocalPoint(e, boardCanvas.canvasRectRef.current);
       const metrics = boardMetricsRef.current;
-      if (!pt || !metrics) return null;
-      const rect = boardCanvas.canvasRectRef.current;
-      const x = pt.clientX - rect.left;
-      const y = pt.clientY - rect.top;
+      if (!local || !metrics) return null;
+      const { x, y } = local;
       const col = Math.floor((x - metrics.offsetX) / metrics.cellSize);
       const row = Math.floor((y - metrics.offsetY) / metrics.cellSize);
       if (col < 0 || col >= 6 || row < 0 || row >= 7) {
@@ -533,6 +536,7 @@ export default function IndexPage() {
     setSelectedIdx(idx);
     setGuideChainText('');
     boardDirtyRef.current = true;
+    paintFrameNowRef.current(false, true);
   }, []);
 
   const handleGeneratorTap = useCallback(
@@ -648,8 +652,77 @@ export default function IndexPage() {
     [getCellFromTouch],
   );
 
+  const handleBoardDiscreteTap = useCallback(
+    (cellIdx: number) => {
+      lastActionAtRef.current = Date.now();
+      uiRef.current.hintPair = null;
+
+      // 离散轻点（兼容点击二合、点母体出料、点消耗品、点幸运泡泡）
+      const s = stateRef.current;
+      const cell = s.board[cellIdx];
+      const prevIdx = uiRef.current.selectedIdx;
+
+      if (!cell) {
+        // 若之前选中了自由棋子，点空格直接移过去
+        if (prevIdx >= 0 && s.board[prevIdx] && s.board[prevIdx]!.lock === 0 && !s.board[prevIdx]!.bubbleUntil) {
+          executeMoveOrMerge(prevIdx, cellIdx);
+          return;
+        }
+        selectCell(-1);
+        return;
+      }
+
+      if (cell.lock > 0) {
+        audioRef.current.play('error');
+        showToastSafe(cell.lock === 2 ? '锁链礼盒：相邻合成 2 次或翻新解锁' : '薄尘蛛网：在它旁边合成 1 次即可扫开');
+        return;
+      }
+
+      if (cell.bubbleUntil) {
+        selectCell(cellIdx);
+        return;
+      }
+
+      // 母体生成器：直接点即弹出食材，同时选中查看状态
+      if (cell.id === 'G1' || cell.id === 'G2') {
+        selectCell(cellIdx);
+        handleGeneratorTap(cellIdx);
+        return;
+      }
+
+      // 若已有选中的另一枚同款可合成甜品 -> 一键点击二合！
+      if (prevIdx >= 0 && prevIdx !== cellIdx) {
+        const prevCell = s.board[prevIdx];
+        const prevDef = prevCell ? ITEMS[prevCell.id] : null;
+        if (prevCell && prevCell.lock === 0 && !prevCell.bubbleUntil && prevCell.id === cell.id && prevDef?.next) {
+          executeMoveOrMerge(prevIdx, cellIdx);
+          return;
+        }
+      }
+
+      // 消耗品二次点击直接使用
+      const def = ITEMS[cell.id];
+      if (def?.isConsumable && prevIdx === cellIdx) {
+        const cRes = consumeItem(s, cellIdx, Date.now());
+        if (cRes.ok) {
+          audioRef.current.play('order');
+          triggerHaptic('light');
+          showToastSafe(cRes.type === 'energy' ? `回复 +${cRes.gained}⚡ 体力！` : `收获 +${cRes.gained}★ 装潢星！`, 'success');
+          selectCell(-1);
+          persistNow();
+          forceUiRefresh();
+        }
+        return;
+      }
+
+      selectCell(cellIdx);
+    },
+    [executeMoveOrMerge, forceUiRefresh, handleGeneratorTap, persistNow, selectCell],
+  );
+
   const handleBoardTouchEnd = useCallback(
     (e: any) => {
+      lastBoardTouchEndAtRef.current = Date.now();
       const drag = uiRef.current.drag;
       uiRef.current.drag = null;
       boardDirtyRef.current = true;
@@ -665,77 +738,30 @@ export default function IndexPage() {
         return;
       }
 
-      // 2. 离散轻点（兼容点击二合、点母体出料、点消耗品、点幸运泡泡）
-      const s = stateRef.current;
-      const cell = s.board[hit.idx];
-      const prevIdx = uiRef.current.selectedIdx;
-
-      if (!cell) {
-        // 若之前选中了自由棋子，点空格直接移过去
-        if (prevIdx >= 0 && s.board[prevIdx] && s.board[prevIdx]!.lock === 0 && !s.board[prevIdx]!.bubbleUntil) {
-          executeMoveOrMerge(prevIdx, hit.idx);
-          return;
-        }
-        selectCell(-1);
-        return;
-      }
-
-      if (cell.lock > 0) {
-        audioRef.current.play('error');
-        showToastSafe(cell.lock === 2 ? '锁链礼盒：相邻合成 2 次或翻新解锁' : '薄尘蛛网：在它旁边合成 1 次即可扫开');
-        return;
-      }
-
-      if (cell.bubbleUntil) {
-        selectCell(hit.idx);
-        return;
-      }
-
-      // 母体生成器：直接点即弹出食材，同时选中查看状态
-      if (cell.id === 'G1' || cell.id === 'G2') {
-        selectCell(hit.idx);
-        handleGeneratorTap(hit.idx);
-        return;
-      }
-
-      // 若已有选中的另一枚同款可合成甜品 -> 一键点击二合！
-      if (prevIdx >= 0 && prevIdx !== hit.idx) {
-        const prevCell = s.board[prevIdx];
-        const prevDef = prevCell ? ITEMS[prevCell.id] : null;
-        if (prevCell && prevCell.lock === 0 && !prevCell.bubbleUntil && prevCell.id === cell.id && prevDef?.next) {
-          executeMoveOrMerge(prevIdx, hit.idx);
-          return;
-        }
-      }
-
-      // 消耗品二次点击直接使用
-      const def = ITEMS[cell.id];
-      if (def?.isConsumable && prevIdx === hit.idx) {
-        const cRes = consumeItem(s, hit.idx, Date.now());
-        if (cRes.ok) {
-          audioRef.current.play('order');
-          triggerHaptic('light');
-          showToastSafe(cRes.type === 'energy' ? `回复 +${cRes.gained}⚡ 体力！` : `收获 +${cRes.gained}★ 装潢星！`, 'success');
-          selectCell(-1);
-          persistNow();
-          forceUiRefresh();
-        }
-        return;
-      }
-
-      selectCell(hit.idx);
+      // 2. 离散轻点
+      handleBoardDiscreteTap(hit.idx);
     },
-    [executeMoveOrMerge, forceUiRefresh, getCellFromTouch, handleGeneratorTap, persistNow, selectCell],
+    [executeMoveOrMerge, getCellFromTouch, handleBoardDiscreteTap],
+  );
+
+  // 兼容网页预览 / 非触摸端点击棋盘（带 350ms 防抖避免真机与 onTouchEnd 双重触发）
+  const handleBoardClick = useCallback(
+    (e: any) => {
+      if (modal || photoOpen) return;
+      if (Date.now() - lastBoardTouchEndAtRef.current < 350) return;
+      const hit = getCellFromTouch(e);
+      if (!hit || hit.idx < 0) return;
+      handleBoardDiscreteTap(hit.idx);
+    },
+    [getCellFromTouch, handleBoardDiscreteTap, modal, photoOpen],
   );
 
   // 点击顶部橱窗摸猫互动
   const handleShopTap = useCallback(
     (e: any) => {
-      const pt = getPointerPoint(e);
-      if (!pt) return;
-      const rect = shopCanvas.canvasRectRef.current;
-      const x = pt.clientX - rect.left;
-      const y = pt.clientY - rect.top;
+      const local = getCanvasLocalPoint(e, shopCanvas.canvasRectRef.current);
+      if (!local) return;
+      const { x, y } = local;
 
       let hitCatId = -1;
       for (let i = 0; i < catHitTargetsRef.current.length; i += 1) {
@@ -1135,6 +1161,7 @@ export default function IndexPage() {
           type="2d"
           className="h-full w-full"
           style={{ pointerEvents: modal || photoOpen ? 'none' : 'auto' }}
+          onClick={handleBoardClick}
           onTouchStart={handleBoardTouchStart}
           onTouchMove={handleBoardTouchMove}
           onTouchEnd={handleBoardTouchEnd}

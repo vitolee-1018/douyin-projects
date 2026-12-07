@@ -1,5 +1,5 @@
 import Taro, { useReady } from '@tarojs/taro';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerPoint } from '@/lib/pointer';
 
 export const GAME_ONE_SCREEN_CLASS = 'game-one-screen';
@@ -208,17 +208,20 @@ export function useCanvas2D(options: Canvas2DOptions) {
     };
   }, [clearRetryTimer]);
 
-  return {
-    canvasRef,
-    ctxRef,
-    canvasRectRef,
-    canvasReady,
-    canvasEpoch,
-    canvasInitFailed,
-    initCanvas,
-    resetCanvas,
-    setHidden,
-  };
+  return useMemo(
+    () => ({
+      canvasRef,
+      ctxRef,
+      canvasRectRef,
+      canvasReady,
+      canvasEpoch,
+      canvasInitFailed,
+      initCanvas,
+      resetCanvas,
+      setHidden,
+    }),
+    [canvasEpoch, canvasInitFailed, canvasReady, initCanvas, resetCanvas, setHidden],
+  );
 }
 
 /**
@@ -319,10 +322,13 @@ export function useFrameScheduler() {
     };
   }, [cancelScheduledFrame]);
 
-  return {
-    scheduleNextFrame,
-    cancelScheduledFrame,
-    suspend,
-    resume,
-  };
+  return useMemo(
+    () => ({
+      scheduleNextFrame,
+      cancelScheduledFrame,
+      suspend,
+      resume,
+    }),
+    [cancelScheduledFrame, resume, scheduleNextFrame, suspend],
+  );
 }

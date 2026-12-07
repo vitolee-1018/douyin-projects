@@ -26,7 +26,7 @@ import {
   type PolaroidSceneData,
 } from '@/lib/bakery-painter';
 import { useCanvas2D } from '@/lib/canvas-game';
-import { getPointerPoint } from '@/lib/pointer';
+import { getCanvasLocalPoint } from '@/lib/pointer';
 import { savePolaroidCanvasToAlbum, showToastSafe } from '@/lib/cat-platform-adapter';
 import { CustomNavSpace } from '@/components/custom-nav-space';
 
@@ -136,11 +136,11 @@ export function PhotoModeOverlay({
 
   const toFrameNorm = useCallback(
     (e: any): { nx: number; ny: number } | null => {
-      const pt = getPointerPoint(e);
-      if (!pt) return null;
       const rect = canvasRectRef.current;
-      const rx = (pt.clientX - rect.left) / Math.max(1, rect.width);
-      const ry = (pt.clientY - rect.top) / Math.max(1, rect.height);
+      const local = getCanvasLocalPoint(e, rect);
+      if (!local) return null;
+      const rx = local.x / Math.max(1, rect.width);
+      const ry = local.y / Math.max(1, rect.height);
       const padNormX = 44 / 1080;
       const padNormY = 44 / 1440;
       const fwNorm = (1080 - 88) / 1080;
