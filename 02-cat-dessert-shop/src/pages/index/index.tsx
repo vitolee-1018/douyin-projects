@@ -34,6 +34,7 @@ import {
   FEVER_DURATION_MS,
   ITEMS,
   MAX_ENERGY,
+  WATERCOLOR_SPRITE_SLOT,
   applyCardHandoffBonus,
   buildVisitSnapshot,
   buyMilkWithCoin,
@@ -73,7 +74,7 @@ import {
   type GameState,
   type VisitSnapshotParsed,
 } from '@/core';
-import { ORDER_ITEM_ICON_URLS } from '@/lib/art-urls';
+import { LANDING_ART_URLS, ORDER_ITEM_ICON_URLS } from '@/lib/art-urls';
 import {
   createEmptyArtBundle,
   loadArtBundleForCanvas,
@@ -105,15 +106,21 @@ import { GameModals, type ModalType } from '@/components/GameModals';
 import { PhotoModeOverlay } from '@/components/PhotoModeOverlay';
 
 const SHORT_ORDER_NAMES: Record<string, string> = {
-  C3: '草莓雪媚娘',
+  A4: '苹果派',
+  A5: '提拉米苏',
+  A6: '焦糖千层',
+  A7: '猫耳蛋糕',
+  B1: '咖啡豆',
+  B2: '浓缩咖啡',
+  B4: '玛奇朵',
+  B5: '抹茶拿铁',
+  B6: '下午茶',
+  C1: '红草莓',
+  C2: '草莓果酱',
+  C3: '雪媚娘',
   C4: '草莓塔',
   C5: '马卡龙',
   C6: '草莓巴菲',
-  B5: '抹茶拿铁',
-  B6: '下午茶',
-  A4: '苹果派',
-  A6: '焦糖千层',
-  A7: '猫耳蛋糕',
 };
 
 export default function IndexPage() {
@@ -1148,14 +1155,15 @@ export default function IndexPage() {
 
       {/* VIP 限时双倍加急横幅 */}
       {s.vipOrder && nowMs < s.vipOrder.expiresAt ? (
-        <View className="mx-3 mb-1.5 flex shrink-0 flex-row items-center justify-between rounded-xl border border-[#F07C8C] bg-[#FFEDF1] px-2.5 py-1.5">
-          <Text className="text-xs font-bold text-[#8B3345]">
-            VIP {s.vipOrder.customer} 要「{ITEMS[s.vipOrder.req]?.name || s.vipOrder.req}」★{s.vipOrder.star} (
-            {Math.max(1, Math.ceil((s.vipOrder.expiresAt - nowMs) / 1000))}s)
+        <View className="mx-3 mb-1.5 flex shrink-0 flex-row items-center justify-between gap-2 rounded-xl border border-[#F07C8C] bg-[#FFEDF1] px-2.5 py-1.5">
+          <Text className="min-w-0 flex-1 truncate whitespace-nowrap text-xs font-bold text-[#8B3345]">
+            VIP {s.vipOrder.customer} 要「
+            {SHORT_ORDER_NAMES[s.vipOrder.req] || ITEMS[s.vipOrder.req]?.name || s.vipOrder.req}」★
+            {s.vipOrder.star} ({Math.max(1, Math.ceil((s.vipOrder.expiresAt - nowMs) / 1000))}s)
           </Text>
           <Button
             size="sm"
-            className="h-6 rounded-lg bg-[#F07C8C] px-2.5 text-xs font-bold text-white"
+            className="h-6 shrink-0 whitespace-nowrap rounded-lg bg-[#F07C8C] px-2.5 text-xs font-bold text-white"
             onClick={() => {
               const ready = Boolean(findBoardIndicesForReq(s.board, [s.vipOrder!.req]));
               if (!ready) {
@@ -1178,17 +1186,18 @@ export default function IndexPage() {
         </View>
       ) : null}
 
-      {/* 3 槽顾客订单栏 */}
+      {/* 3 槽顾客订单栏（固定等高，杜绝换行错乱与棋盘跳动） */}
       <View className="mx-3 mb-1.5 grid shrink-0 grid-cols-3 gap-1.5">
         {s.orders.map((order) => {
           const matched = Boolean(findBoardIndicesForReq(s.board, order.req));
+          const isDual = order.req.length > 1;
           return (
             <View
               key={order.id}
               className={
                 matched
-                  ? 'flex flex-col justify-between rounded-xl border-2 border-[#7CB798] bg-[#EEF9F2] p-1.5'
-                  : 'flex flex-col justify-between rounded-xl border border-[#E5D3BC] bg-[#FFFBF4] p-1.5'
+                  ? 'flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border-2 border-[#7CB798] bg-[#EEF9F2] p-1.5'
+                  : 'flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border-2 border-[#EFE0CC] bg-[#FFFBF4] p-1.5'
               }
               onClick={() => {
                 if (matched) {
@@ -1211,15 +1220,19 @@ export default function IndexPage() {
                     forceUiRefresh();
                   }
                 } else {
-                  showChainGuide(order.req[0]);
+                  const missingReq =
+                    order.req.find((id) => !findBoardIndicesForReq(s.board, [id])) || order.req[0];
+                  showChainGuide(missingReq);
                 }
               }}
             >
-              <View className="flex flex-row items-center justify-between">
-                <Text className="truncate text-xs font-bold text-[#7E5E4B]">{order.customer}</Text>
+              <View className="flex h-4 shrink-0 flex-row items-center justify-between gap-1 overflow-hidden">
+                <Text className="min-w-0 flex-1 truncate whitespace-nowrap text-xs font-bold leading-none text-[#7E5E4B]">
+                  {order.customer}
+                </Text>
                 {order.slot === 2 ? (
                   <View
-                    className="flex h-4 w-4 items-center justify-center rounded-full bg-[#F3E6D3]"
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#F3E6D3]"
                     onClick={(e) => {
                       e.stopPropagation();
                       const rf = refreshSlot3Order(s, Date.now());
@@ -1239,39 +1252,61 @@ export default function IndexPage() {
                 ) : null}
               </View>
 
-              <View className="my-1 flex flex-row flex-wrap gap-1">
+              <View className="my-1 flex h-[44px] shrink-0 flex-col justify-center gap-1 overflow-hidden">
                 {order.req.map((reqId, j) => {
                   const def = ITEMS[reqId];
                   const hasOne = Boolean(findBoardIndicesForReq(s.board, [reqId]));
                   const label = SHORT_ORDER_NAMES[reqId] || def?.name || reqId;
                   const iconUrl = ORDER_ITEM_ICON_URLS[reqId];
+                  const slot = WATERCOLOR_SPRITE_SLOT[reqId];
                   return (
                     <View
                       key={`${reqId}-${j}`}
-                      className={
-                        hasOne
-                          ? 'flex flex-row items-center gap-1 rounded-md bg-[#7CB798] px-1.5 py-0.5'
-                          : 'flex flex-row items-center gap-1 rounded-md bg-[#F6EBDC] px-1.5 py-0.5'
-                      }
+                      className={`flex w-full min-w-0 flex-row items-center gap-1 overflow-hidden rounded-md px-1 ${
+                        isDual ? 'h-5' : 'h-6'
+                      } ${hasOne ? 'bg-[#7CB798]' : 'bg-[#F6EBDC]'}`}
                     >
                       {iconUrl ? (
-                        <Image src={iconUrl} mode="aspectFit" className="h-4 w-4 shrink-0" />
+                        <Image src={iconUrl} mode="aspectFit" className="h-3.5 w-3.5 shrink-0" />
+                      ) : slot ? (
+                        <View className="relative h-3.5 w-3.5 shrink-0 overflow-hidden rounded-sm">
+                          <Image
+                            src={LANDING_ART_URLS.sprites}
+                            mode="scaleToFill"
+                            style={{
+                              position: 'absolute',
+                              width: '98px',
+                              height: '56px',
+                              left: `${-slot.col * 14}px`,
+                              top: `${-slot.row * 14}px`,
+                              maxWidth: 'none',
+                            }}
+                          />
+                        </View>
                       ) : null}
-                      <Text className={hasOne ? 'text-xs font-bold text-white' : 'text-xs font-semibold text-[#5B3E31]'}>
-                        {order.req.length > 1 ? label.slice(0, 3) : label.slice(0, 5)}
+                      <Text
+                        className={
+                          hasOne
+                            ? 'min-w-0 flex-1 truncate whitespace-nowrap text-xs font-bold leading-none text-white'
+                            : 'min-w-0 flex-1 truncate whitespace-nowrap text-xs font-semibold leading-none text-[#5B3E31]'
+                        }
+                      >
+                        {label}
                       </Text>
                     </View>
                   );
                 })}
               </View>
 
-              <View className="flex flex-row items-center justify-between">
-                <Text className="text-xs font-bold text-[#C76E24]">
-                  ★{order.star} +{order.en}⚡
+              <View className="flex h-5 shrink-0 flex-row items-center justify-between gap-1 overflow-hidden">
+                <Text className="min-w-0 truncate whitespace-nowrap text-xs font-bold leading-none text-[#C76E24]">
+                  ★{order.star}+{order.en}⚡
                 </Text>
                 {matched ? (
-                  <View className="rounded-md bg-[#5F9E7E] px-1.5 py-0.5">
-                    <Text className="text-xs font-bold text-white">交付</Text>
+                  <View className="flex h-5 shrink-0 items-center justify-center rounded-md bg-[#5F9E7E] px-1.5">
+                    <Text className="whitespace-nowrap text-xs font-bold leading-none text-white">
+                      交付
+                    </Text>
                   </View>
                 ) : null}
               </View>
