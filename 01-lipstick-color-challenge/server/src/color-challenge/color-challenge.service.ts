@@ -1,8 +1,8 @@
 /**
  * 《30秒口红色感挑战》服务端核心业务与排行榜/全网翻车率存储服务
  * - 复用同源纯 TS 引擎 buildDailyCardWarmupPack 生成卡面全态 CardData
- * - 维护有界内存全服日榜/总榜（最近 7 天日榜 + 单桶 Top 500）与 60 支合法色号翻车率统计
- * - 强校验入参：服务端强制 dateKey、60 支白名单校验、理论分数上限与安全昵称生成
+ * - 维护有界内存全服日榜/总榜（最近 7 天日榜 + 单桶 Top 500）与 100 款合法色号翻车率统计
+ * - 强校验入参：服务端强制 dateKey、100 款白名单校验、理论分数上限与安全昵称生成
  */
 import { Injectable } from '@nestjs/common';
 import {
@@ -94,7 +94,7 @@ export interface SubmitRunInput {
 export class ColorChallengeService {
   // 按 "boardKey::dateKey" 存储各玩家最高分记录（有界：最多 7 天日榜 + 1 总榜，单桶 Top 500）
   private readonly boards = new Map<string, Map<string, ScoreRecord>>();
-  // 60 支合法口红全网作答与翻车率统计（白名单锁定最多 60 项）
+  // 100 款合法唇色全网作答与翻车率统计（白名单锁定最多 100 项）
   private readonly shadeStats = new Map<string, ShadeStatAccumulator>();
   // submitRun 滑动窗口限流桶
   private readonly submitRateBuckets = new Map<string, number[]>();
@@ -297,12 +297,12 @@ export class ColorChallengeService {
           dailySeed: pack.dailySeed,
           headline: '测测你是人间潘通还是直男审美',
           subline: '3 步极速口红试炼，解锁完整 30 秒地狱微差',
-          statHint: steps[0]?.failHint || '60 支经典口红色号微差试炼',
+          statHint: steps[0]?.failHint || '100 款精选唇色微差挑战',
           steps,
         },
         result: {
-          ctaLabel: '挑战完整30秒',
-          ctaHint: '6 大色系专场 · 60 支图鉴 · 全服日榜 · AI 毒评',
+          ctaLabel: '测完整30秒',
+          ctaHint: '10 大色系专场 · 100 款唇色图鉴 · 全服日榜 · AI 毒评',
           previewTiers: pack.previewTiers,
         },
       },
@@ -355,7 +355,7 @@ export class ColorChallengeService {
     const score = rawScore;
     const tierLevel = getRankTier(score).level;
 
-    // 1. 仅统计 60 支合法色号白名单内的翻车事件（防自混淆、单局单色刷票与 OOM）
+    // 1. 仅统计 100 款合法色号白名单内的翻车事件（防自混淆、单局单色刷票与 OOM）
     if (Array.isArray(rawInput.shadeEvents)) {
       const perShadeCount = new Map<string, number>();
       for (const ev of rawInput.shadeEvents.slice(0, 80)) {

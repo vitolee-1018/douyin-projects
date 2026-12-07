@@ -11,8 +11,9 @@ import { CustomNavSpace } from '@/components/custom-nav-space';
 import { UiButton } from '@/components/ui/button';
 import { useCustomNavLayout } from '@/hooks/use-custom-nav-layout';
 import { useCanvas2D } from '@/lib/canvas-game';
-import { drawLipstickSwatch } from '@/lib/swatch-canvas';
 import { useColorGame } from '@/hooks/use-color-game';
+import { useSwatchAnimation } from '@/hooks/use-swatch-animation';
+import './index.scss';
 import {
   FINISH_LABELS,
   LIPSTICK_SHADES,
@@ -50,6 +51,8 @@ const MATRIX_GRID_COLS: Record<number, string> = {
   6: 'grid-cols-6',
 };
 
+const COMPACT_METER_LABELS = ['鉴色准确', '微差辨析', '一眼秒答'] as const;
+
 export default function IndexPage() {
   const game = useColorGame(AUDIO_SOURCES);
   const { snapshot, profile, selectedFamily } = game;
@@ -68,6 +71,12 @@ export default function IndexPage() {
   const [collectionSelectedId, setCollectionSelectedId] = useState<string | null>(null);
   const [rankModalOpen, setRankModalOpen] = useState(false);
   const [rankBoard, setRankBoard] = useState<'daily' | 'all'>('daily');
+  const [aiReviewExpanded, setAiReviewExpanded] = useState(false);
+
+  // 每局重新结算时重置点评展开状态，确保结算页首屏保持紧凑
+  useEffect(() => {
+    setAiReviewExpanded(false);
+  }, [snapshot.runId]);
 
   const dateKey = useMemo(() => getBeijingDateKey(), []);
   const dateBadge = useMemo(() => formatDateBadge(dateKey), [dateKey]);
@@ -119,12 +128,16 @@ export default function IndexPage() {
     prevHomeMountedRef.current = isHome;
   }, [snapshot.screen, initHomeCanvas, resetHomeCanvas]);
 
-  useEffect(() => {
-    if (snapshot.screen === 'HOME' && homeCanvasReady && homeCtxRef.current) {
-      const rect = homeRectRef.current;
-      drawLipstickSwatch(homeCtxRef.current, previewShade, Number(previewShade.id), rect.width, rect.height);
-    }
-  }, [snapshot.screen, homeCanvasReady, homeCanvasEpoch, previewShade, homeCtxRef, homeRectRef]);
+  useSwatchAnimation({
+    enabled: snapshot.screen === 'HOME',
+    canvasReady: homeCanvasReady,
+    canvasEpoch: homeCanvasEpoch,
+    ctxRef: homeCtxRef,
+    rectRef: homeRectRef,
+    shade: previewShade,
+    seedVal: Number(previewShade.id),
+    triggerKey: previewShade.id,
+  });
 
   // PLAYING 题型 A 条件挂载管理：仅在 false -> true 时初始化，切离时重置避免旧节点陈旧绘制
   useEffect(() => {
@@ -136,13 +149,20 @@ export default function IndexPage() {
     prevPlayTypeARef.current = isPlayingTypeA;
   }, [isPlayingTypeA, initPlayCanvas, resetPlayCanvas]);
 
-  useEffect(() => {
-    const q = snapshot.currentQ;
-    if (isPlayingTypeA && q?.type === 'A' && playCanvasReady && playCtxRef.current) {
-      const rect = playRectRef.current;
-      drawLipstickSwatch(playCtxRef.current, q.target, q.seedVal, rect.width, rect.height);
-    }
-  }, [isPlayingTypeA, snapshot.runId, snapshot.currentQ, playCanvasReady, playCanvasEpoch, playCtxRef, playRectRef]);
+  const playingTypeAShade = isPlayingTypeA && snapshot.currentQ?.type === 'A' ? snapshot.currentQ.target : null;
+  const playingTypeASeed = isPlayingTypeA && snapshot.currentQ?.type === 'A' ? snapshot.currentQ.seedVal : 101;
+  const playingQuestionKey = `${snapshot.runId}-${snapshot.qNum}`;
+
+  useSwatchAnimation({
+    enabled: isPlayingTypeA,
+    canvasReady: playCanvasReady,
+    canvasEpoch: playCanvasEpoch,
+    ctxRef: playCtxRef,
+    rectRef: playRectRef,
+    shade: playingTypeAShade,
+    seedVal: playingTypeASeed,
+    triggerKey: playingQuestionKey,
+  });
 
   useShareAppMessage(() => {
     const rep = snapshot.lastReport;
@@ -151,12 +171,12 @@ export default function IndexPage() {
       const shareTier = encodeURIComponent(rep.tierName);
       const shareFamily = encodeURIComponent(rep.family);
       return {
-        title: `30秒口红色感挑战我拿下${rep.score}分（${rep.tierName}），敢不敢来测同一套口红？`,
+        title: `30秒口红色感挑战我拿了${rep.score}分（${rep.tierName}），敢来和我一决高下吗？`,
         path: `/pages/index/index?pkSeed=${rep.seed}&pkScore=${rep.score}&pkName=${shareName}&pkTier=${shareTier}&pkFamily=${shareFamily}`,
       };
     }
     return {
-      title: '60支经典口红30秒色感挑战！你是人间潘通还是直男审美？',
+      title: '30秒口红色感挑战！测测你是人间潘通还是直男审美？',
       path: '/pages/index/index',
     };
   });
@@ -197,10 +217,13 @@ export default function IndexPage() {
                   <Text className="text-xl font-bold text-stone-900 mt-0.5">30秒口红色感挑战</Text>
                 </View>
                 <View
+                  hoverClass="cc-pressable--pressed"
+                  hoverStartTime={15}
+                  hoverStayTime={100}
                   className={
                     profile.soundEnabled
-                      ? 'px-3 py-1.5 rounded-full bg-white border border-stone-200 shadow-sm shrink-0'
-                      : 'px-3 py-1.5 rounded-full bg-stone-200 border border-stone-300 shrink-0'
+                      ? 'px-3 py-1.5 rounded-full bg-white border border-stone-200 shadow-sm shrink-0 cc-pressable'
+                      : 'px-3 py-1.5 rounded-full bg-stone-200 border border-stone-300 shrink-0 cc-pressable'
                   }
                   onClick={game.toggleSound}
                 >
@@ -220,16 +243,16 @@ export default function IndexPage() {
                 <View className="rounded-xl bg-rose-950 px-3.5 py-2.5 flex flex-row items-center justify-between">
                   <View className="flex flex-col flex-1 pr-2">
                     <Text className="text-xs text-amber-200 font-semibold">
-                      卡面热身战绩：{game.warmupBanner.correctCount}/{game.warmupBanner.totalSteps} ·{' '}
+                      热身战绩：{game.warmupBanner.correctCount}/{game.warmupBanner.totalSteps} ·{' '}
                       {game.warmupBanner.previewTitle}
                     </Text>
-                    <Text className="text-xs text-rose-100 mt-0.5">热身完成，马上挑战完整 30 秒地狱微差！</Text>
+                    <Text className="text-xs text-rose-100 mt-0.5">热身完成，马上开始 30 秒挑战</Text>
                   </View>
                   <View
                     className="px-3 py-1.5 rounded-lg bg-amber-300 shrink-0"
                     onClick={() => game.startGame('endless')}
                   >
-                    <Text className="text-xs font-bold text-stone-900">直接开战</Text>
+                    <Text className="text-xs font-bold text-stone-900">开始挑战</Text>
                   </View>
                 </View>
               ) : null}
@@ -238,11 +261,11 @@ export default function IndexPage() {
                 <View className="rounded-xl bg-amber-100 border border-amber-300 px-3.5 py-3 flex flex-row items-center justify-between">
                   <View className="flex flex-col flex-1 pr-2">
                     <Text className="text-xs font-bold text-amber-900">
-                      收到好友 PK 战书 · 目标 {game.pendingPk.score} 分
+                      收到好友挑战 · 目标 {game.pendingPk.score} 分
                     </Text>
                     <Text className="text-xs text-amber-800 mt-0.5">
                       {game.pendingPk.challengerNickname ? `来自「${game.pendingPk.challengerNickname}」 · ` : ''}
-                      100% 同题序 30 秒正面交锋
+                      30 秒，和好友一决高下
                     </Text>
                   </View>
                   <View className="px-3 py-1.5 rounded-lg bg-rose-700 shrink-0" onClick={game.acceptSharePk}>
@@ -253,8 +276,8 @@ export default function IndexPage() {
 
               <View className="rounded-2xl bg-white border border-stone-200 p-4 shadow-sm flex flex-col gap-3">
                 <View className="flex flex-row items-center justify-between gap-2">
-                  <Text className="text-xs font-semibold text-stone-500 shrink-0">高定试色预览 · 60 支真实色号</Text>
-                  <Text className="text-xs font-medium text-rose-700 truncate">
+                  <Text className="text-xs font-semibold text-stone-500 shrink-0">试色预览</Text>
+                  <Text key={previewShade.id} className="text-xs font-medium text-rose-700 truncate cc-shade-title-enter">
                     {previewShade.name} · {FINISH_LABELS[previewShade.finish]}
                   </Text>
                 </View>
@@ -275,21 +298,26 @@ export default function IndexPage() {
                     </View>
                   ) : null}
                   <View className="absolute right-2.5 bottom-2 px-2.5 py-0.5 rounded-full bg-stone-900/75">
-                    <Text className="text-xs text-amber-100">{FINISH_LABELS[previewShade.finish]}</Text>
+                    <Text key={previewShade.id} className="text-xs text-amber-100 cc-shade-title-enter">
+                      {FINISH_LABELS[previewShade.finish]}
+                    </Text>
                   </View>
                 </View>
 
                 <View className="flex flex-row items-center justify-between gap-2">
-                  <View className="flex flex-row items-center gap-2">
+                  <View className="flex flex-row items-center gap-2.5 py-0.5">
                     {familyShadesPreview.map((s) => {
                       const active = s.id === previewShade.id;
                       return (
                         <View
                           key={s.id}
+                          hoverClass="cc-pressable--pressed"
+                          hoverStartTime={15}
+                          hoverStayTime={100}
                           className={
                             active
-                              ? 'w-7 h-7 rounded-full border-2 border-stone-900 shadow-sm'
-                              : 'w-6 h-6 rounded-full border border-stone-300'
+                              ? 'w-6 h-6 rounded-full border border-stone-900 cc-swatch-dot cc-swatch-dot--active'
+                              : 'w-6 h-6 rounded-full border border-stone-300 cc-swatch-dot'
                           }
                           style={{ backgroundColor: s.hex }}
                           onClick={() => {
@@ -300,14 +328,16 @@ export default function IndexPage() {
                       );
                     })}
                   </View>
-                  <Text className="text-xs text-stone-400 truncate">{previewShade.tag}</Text>
+                  <Text key={`tag-${previewShade.id}`} className="text-xs text-stone-400 truncate cc-shade-title-enter">
+                    {previewShade.tag}
+                  </Text>
                 </View>
 
                 <View className="pt-1 border-t border-stone-100 flex flex-col gap-2">
                   <View className="flex flex-row items-center justify-between">
-                    <Text className="text-xs font-medium text-stone-600">选择试炼色系</Text>
+                    <Text className="text-xs font-medium text-stone-600">选择色系</Text>
                     <Text className="text-xs text-stone-400">
-                      {selectedFamily === 'all' ? '全色系综合 · 计入全服榜' : '单色系专场练习'}
+                      {selectedFamily === 'all' ? '全色系 · 计入榜单' : '单色系练习'}
                     </Text>
                   </View>
                   <View className="flex flex-row flex-wrap gap-1.5">
@@ -316,10 +346,13 @@ export default function IndexPage() {
                       return (
                         <View
                           key={fam.key}
+                          hoverClass="cc-family-chip--pressed"
+                          hoverStartTime={15}
+                          hoverStayTime={100}
                           className={
                             active
-                              ? 'px-2.5 py-1 rounded-full bg-stone-900 flex flex-row items-center gap-1'
-                              : 'px-2.5 py-1 rounded-full bg-stone-100 flex flex-row items-center gap-1'
+                              ? 'px-2.5 py-1 rounded-full bg-stone-900 shadow-sm flex flex-row items-center gap-1 cc-family-chip'
+                              : 'px-2.5 py-1 rounded-full bg-stone-100 flex flex-row items-center gap-1 cc-family-chip'
                           }
                           onClick={() => {
                             game.playTapFeedback();
@@ -341,17 +374,23 @@ export default function IndexPage() {
 
               <View className="flex flex-col gap-2.5">
                 <View
-                  className="w-full py-3.5 rounded-xl bg-rose-700 shadow-sm flex items-center justify-center"
+                  hoverClass="cc-pressable--pressed"
+                  hoverStartTime={15}
+                  hoverStayTime={100}
+                  className="w-full py-3.5 rounded-xl bg-rose-700 shadow-sm flex items-center justify-center cc-pressable"
                   onClick={() => game.startGame('endless')}
                 >
-                  <Text className="text-base font-bold text-white">立即开始 30s 试炼</Text>
+                  <Text className="text-base font-bold text-white">开始 30 秒挑战</Text>
                 </View>
 
                 <View
-                  className="w-full py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center"
+                  hoverClass="cc-pressable--pressed"
+                  hoverStartTime={15}
+                  hoverStayTime={100}
+                  className="w-full py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center cc-pressable"
                   onClick={() => game.startGame('daily')}
                 >
-                  <Text className="text-sm font-semibold text-stone-800">今日同题赛 · {dateBadge}（全服同题）</Text>
+                  <Text className="text-sm font-semibold text-stone-800">每日挑战 · {dateBadge}</Text>
                 </View>
               </View>
 
@@ -360,9 +399,9 @@ export default function IndexPage() {
                   <Text className="text-xs font-semibold text-stone-800 truncate">
                     {profile.bestScore > 0
                       ? `历史最佳：${profile.bestScore} 分（${profile.bestTierName || bestTier.name}）`
-                      : '尚未解锁段位 · 测测你是人间潘通吗？'}
+                      : '暂无成绩 · 快来测测你的色感'}
                   </Text>
-                  <Text className="text-xs text-stone-400 shrink-0">已试炼 {profile.totalGames} 局</Text>
+                  <Text className="text-xs text-stone-400 shrink-0">已玩 {profile.totalGames} 局</Text>
                 </View>
 
                 <View className="flex flex-row items-center gap-1.5">
@@ -380,36 +419,36 @@ export default function IndexPage() {
 
                 <Text className="text-xs text-stone-500">
                   {nextTierForHome
-                    ? `下一档「${nextTierForHome.name}」还差 ${Math.max(0, nextTierForHome.minScore - profile.bestScore)} 分`
+                    ? `距离「${nextTierForHome.name}」还差 ${Math.max(0, nextTierForHome.minScore - profile.bestScore)} 分`
                     : '已登顶最高段位 · 传说级四色视者'}
                 </Text>
 
                 <View className="flex flex-row gap-2 pt-1 border-t border-stone-100">
                   <View
-                    className="flex-1 py-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center"
+                    hoverClass="cc-pressable--pressed"
+                    hoverStartTime={15}
+                    hoverStayTime={100}
+                    className="flex-1 py-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center cc-pressable"
                     onClick={() => {
                       setCollectionSelectedId(profile.unlockedShades[0] || null);
                       setCollectionOpen(true);
                     }}
                   >
                     <Text className="text-xs font-semibold text-amber-900">
-                      口红图鉴 ({profile.unlockedShades.length}/{game.totalShadesCount})
+                      唇色图鉴 ({profile.unlockedShades.length}/{game.totalShadesCount})
                     </Text>
                   </View>
                   <View
-                    className="flex-1 py-2.5 rounded-xl bg-stone-100 flex items-center justify-center"
+                    hoverClass="cc-pressable--pressed"
+                    hoverStartTime={15}
+                    hoverStayTime={100}
+                    className="flex-1 py-2.5 rounded-xl bg-stone-100 flex items-center justify-center cc-pressable"
                     onClick={() => openLeaderboardModal('daily')}
                   >
-                    <Text className="text-xs font-semibold text-stone-800">查看全服日榜</Text>
+                    <Text className="text-xs font-semibold text-stone-800">全服榜单</Text>
                   </View>
                 </View>
               </View>
-            </View>
-
-            <View className="pt-1 pb-2 flex items-center justify-center">
-              <Text className="text-xs text-stone-400">
-                PANTONE LAB · 60 支经典口红试炼 · 完赛可转发好友同题 PK
-              </Text>
             </View>
           </View>
         </ScrollView>
@@ -421,25 +460,31 @@ export default function IndexPage() {
           <View className="px-4 pt-2 flex flex-col gap-3.5" style={safeBottomStyle}>
             <View className="flex flex-col gap-3">
               <View className="flex flex-row items-center justify-between">
-                <View className="px-3 py-1 rounded-full bg-white border border-stone-200" onClick={game.quitToHome}>
+                <View
+                  hoverClass="cc-pressable--pressed"
+                  hoverStartTime={15}
+                  hoverStayTime={100}
+                  className="px-3 py-1 rounded-full bg-white border border-stone-200 cc-pressable"
+                  onClick={game.quitToHome}
+                >
                   <Text className="text-xs text-stone-600">退出</Text>
                 </View>
                 <View className="flex flex-row items-center gap-2">
-                  <Text className="text-xs font-semibold text-stone-600">
-                    Q{snapshot.qNum} ·{' '}
-                    {snapshot.combo >= 10
-                      ? 'FEVER'
-                      : snapshot.qNum <= 5
-                        ? '热身期'
-                        : snapshot.qNum <= 10
-                          ? '提速期'
-                          : '极限微差'}
-                  </Text>
+                  {snapshot.combo >= 10 ? (
+                    <View className="px-2.5 py-0.5 rounded-full bg-amber-300 border border-amber-400 cc-fever-badge">
+                      <Text className="text-xs font-bold text-stone-900">第 {snapshot.qNum} 题 · FEVER</Text>
+                    </View>
+                  ) : (
+                    <Text className="text-xs font-semibold text-stone-600">第 {snapshot.qNum} 题</Text>
+                  )}
                   <View
+                    hoverClass="cc-pressable--pressed"
+                    hoverStartTime={15}
+                    hoverStayTime={100}
                     className={
                       profile.soundEnabled
-                        ? 'px-2.5 py-1 rounded-full bg-white border border-stone-200'
-                        : 'px-2.5 py-1 rounded-full bg-stone-200 border border-stone-300'
+                        ? 'px-2.5 py-1 rounded-full bg-white border border-stone-200 cc-pressable'
+                        : 'px-2.5 py-1 rounded-full bg-stone-200 border border-stone-300 cc-pressable'
                     }
                     onClick={game.toggleSound}
                   >
@@ -459,14 +504,24 @@ export default function IndexPage() {
               <View className="rounded-2xl bg-white border border-stone-200 p-3 flex flex-col gap-2">
                 <View className="flex flex-row items-end justify-between">
                   <View className="flex flex-row items-baseline gap-2">
-                    <Text className="text-2xl font-bold text-rose-700">{snapshot.score}</Text>
+                    <Text
+                      key={snapshot.score}
+                      className={
+                        snapshot.score > 0
+                          ? 'text-2xl font-bold text-rose-700 cc-score-pop'
+                          : 'text-2xl font-bold text-rose-700'
+                      }
+                    >
+                      {snapshot.score}
+                    </Text>
                     <Text className="text-xs text-stone-400">分</Text>
                     {snapshot.combo >= 2 ? (
                       <View
+                        key={snapshot.combo}
                         className={
                           snapshot.combo >= 10
-                            ? 'px-2 py-0.5 rounded-full bg-amber-400'
-                            : 'px-2 py-0.5 rounded-full bg-rose-100'
+                            ? 'px-2 py-0.5 rounded-full bg-amber-400 cc-combo-pop cc-fever-badge'
+                            : 'px-2 py-0.5 rounded-full bg-rose-100 cc-combo-pop'
                         }
                       >
                         <Text
@@ -482,23 +537,32 @@ export default function IndexPage() {
                     ) : null}
                   </View>
 
-                  <View className="flex flex-row items-center gap-1.5">
+                  <View className="relative flex flex-row items-center justify-end">
                     {game.timeDelta ? (
-                      <Text
-                        className={
-                          game.timeDelta.isGain
-                            ? 'text-xs font-bold text-emerald-600'
-                            : 'text-xs font-bold text-rose-600'
-                        }
+                      <View
+                        key={game.timeDelta.seq}
+                        className="absolute right-full mr-1.5 top-0.5 whitespace-nowrap cc-time-delta"
                       >
-                        {game.timeDelta.text}
-                      </Text>
+                        <Text
+                          className={
+                            game.timeDelta.isGain
+                              ? snapshot.combo >= 10
+                                ? 'text-xs font-bold text-amber-600'
+                                : 'text-xs font-bold text-emerald-600'
+                              : 'text-xs font-bold text-rose-600'
+                          }
+                        >
+                          {game.timeDelta.text}
+                        </Text>
+                      </View>
                     ) : null}
                     <Text
                       className={
-                        snapshot.timeLeft <= 5
-                          ? 'text-lg font-bold text-rose-600'
-                          : 'text-lg font-bold text-stone-900'
+                        game.countdownBig > 0
+                          ? 'text-lg font-bold text-rose-600 cc-countdown-pulse'
+                          : snapshot.timeLeft <= 5
+                            ? 'text-lg font-bold text-rose-600'
+                            : 'text-lg font-bold text-stone-900'
                       }
                     >
                       {snapshot.timeLeft.toFixed(1)}s
@@ -509,11 +573,13 @@ export default function IndexPage() {
                 <View className="w-full h-2 rounded-full bg-stone-100 overflow-hidden">
                   <View
                     className={
-                      snapshot.timeLeft <= 5
-                        ? 'h-full rounded-full bg-rose-600'
-                        : snapshot.timeLeft <= 10
-                          ? 'h-full rounded-full bg-amber-500'
-                          : 'h-full rounded-full bg-stone-900'
+                      game.countdownBig > 0
+                        ? 'h-full rounded-full bg-rose-600 cc-timer-fill cc-timer-urgent'
+                        : snapshot.timeLeft <= 5
+                          ? 'h-full rounded-full bg-rose-600 cc-timer-fill'
+                          : snapshot.timeLeft <= 10
+                            ? 'h-full rounded-full bg-amber-500 cc-timer-fill'
+                            : 'h-full rounded-full bg-stone-900 cc-timer-fill'
                     }
                     style={{ width: `${Math.max(0, Math.min(100, (snapshot.timeLeft / TIME_INIT) * 100)).toFixed(1)}%` }}
                   />
@@ -521,7 +587,7 @@ export default function IndexPage() {
 
                 {snapshot.pkTarget ? (
                   <View className="flex flex-row items-center justify-between pt-0.5">
-                    <Text className="text-xs text-stone-500">同题 PK 对手：{snapshot.pkTarget.score} 分</Text>
+                    <Text className="text-xs text-stone-500">好友目标分：{snapshot.pkTarget.score} 分</Text>
                     <Text
                       className={
                         snapshot.score >= snapshot.pkTarget.score
@@ -540,15 +606,17 @@ export default function IndexPage() {
               <View
                 className={
                   game.flashKind === 'ok'
-                    ? 'rounded-2xl bg-white border-2 border-emerald-400 p-4 shadow-sm flex flex-col gap-4 relative'
+                    ? snapshot.combo >= 10
+                      ? 'rounded-2xl bg-white border-2 border-amber-400 p-4 shadow-sm flex flex-col gap-4 relative cc-play-card cc-fever-glow cc-fever-hit'
+                      : 'rounded-2xl bg-white border-2 border-emerald-400 p-4 shadow-sm flex flex-col gap-4 relative cc-play-card'
                     : game.flashKind === 'err'
-                      ? 'rounded-2xl bg-white border-2 border-rose-500 p-4 shadow-sm flex flex-col gap-4 relative'
+                      ? 'rounded-2xl bg-white border-2 border-rose-500 p-4 shadow-sm flex flex-col gap-4 relative cc-play-card'
                       : snapshot.combo >= 10
-                        ? 'rounded-2xl bg-white border-2 border-amber-400 p-4 shadow-sm flex flex-col gap-4 relative'
-                        : 'rounded-2xl bg-white border border-stone-200 p-4 shadow-sm flex flex-col gap-4 relative'
+                        ? 'rounded-2xl bg-white border-2 border-amber-400 p-4 shadow-sm flex flex-col gap-4 relative cc-play-card cc-fever-glow'
+                        : 'rounded-2xl bg-white border-2 border-stone-200 p-4 shadow-sm flex flex-col gap-4 relative cc-play-card'
                 }
               >
-                <View className="flex flex-col gap-1">
+                <View key={`qhead-${playingQuestionKey}`} className="flex flex-col gap-1 cc-question-enter">
                   <View className="flex flex-row items-center justify-between">
                     <View className="px-2.5 py-0.5 rounded-full bg-stone-100">
                       <Text className="text-xs font-semibold text-stone-700">
@@ -556,7 +624,7 @@ export default function IndexPage() {
                       </Text>
                     </View>
                     {game.newlyUnlocked ? (
-                      <View className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300">
+                      <View className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 cc-unlock-badge">
                         <Text className="text-xs font-bold text-amber-900">NEW · 已收录 {game.newlyUnlocked.name}</Text>
                       </View>
                     ) : null}
@@ -565,9 +633,9 @@ export default function IndexPage() {
                   <Text className="text-base font-bold text-stone-900 mt-1">
                     {snapshot.currentQ.type === 'A'
                       ? snapshot.currentQ.hideNames
-                        ? '隐去色名，纯凭肉眼锁定色号！'
-                        : '在肤色试色下，找出对应膏体色号'
-                      : `找出这盘「${snapshot.currentQ.shadeName}」中唯一不同的一支`}
+                        ? '盲测模式，凭眼力选出对应色号'
+                        : '选出对应的口红色号'
+                      : `找出「${snapshot.currentQ.shadeName}」中唯一不同的一支`}
                   </Text>
                 </View>
 
@@ -595,18 +663,28 @@ export default function IndexPage() {
                       </View>
                     </View>
 
-                    <View className="grid grid-cols-2 gap-2.5">
+                    <View key={`opts-a-${playingQuestionKey}`} className="grid grid-cols-2 gap-2.5 cc-options-enter">
                       {snapshot.currentQ.options.map((opt, idx) => {
                         const hl = game.answerHighlight;
                         const isReveal = Boolean(hl && idx === hl.correctIdx);
                         const isWrong = Boolean(hl && idx === hl.pickedIdx && !hl.isCorrect);
+                        const isFeverCorrect = isReveal && snapshot.combo >= 10 && hl?.isCorrect;
                         const cls = isReveal
-                          ? 'rounded-xl p-2.5 bg-emerald-50 border-2 border-emerald-500 flex flex-row items-center gap-2.5'
+                          ? isFeverCorrect
+                            ? 'rounded-xl p-2.5 bg-amber-50 border-2 border-amber-400 flex flex-row items-center gap-2.5 cc-option cc-option--correct-gold'
+                            : 'rounded-xl p-2.5 bg-emerald-50 border-2 border-emerald-500 flex flex-row items-center gap-2.5 cc-option cc-option--correct'
                           : isWrong
-                            ? 'rounded-xl p-2.5 bg-rose-50 border-2 border-rose-500 flex flex-row items-center gap-2.5'
-                            : 'rounded-xl p-2.5 bg-stone-50 border border-stone-200 flex flex-row items-center gap-2.5';
+                            ? 'rounded-xl p-2.5 bg-rose-50 border-2 border-rose-500 flex flex-row items-center gap-2.5 cc-option cc-option--wrong'
+                            : 'rounded-xl p-2.5 bg-stone-50 border-2 border-stone-200 flex flex-row items-center gap-2.5 cc-option';
                         return (
-                          <View key={opt.id} className={cls} onClick={() => game.handleSelectAnswer(idx)}>
+                          <View
+                            key={opt.id}
+                            hoverClass={hl ? 'none' : 'cc-option--pressed'}
+                            hoverStartTime={15}
+                            hoverStayTime={110}
+                            className={cls}
+                            onClick={() => game.handleSelectAnswer(idx)}
+                          >
                             <View
                               className="w-9 h-9 rounded-lg border border-black/10 shrink-0"
                               style={{ backgroundColor: opt.hex }}
@@ -622,7 +700,7 @@ export default function IndexPage() {
                     </View>
                   </View>
                 ) : (
-                  <View className="flex flex-col items-center gap-3">
+                  <View key={`opts-b-${playingQuestionKey}`} className="flex flex-col items-center gap-3 cc-options-enter">
                     <View className="flex flex-row items-center gap-2">
                       <Text className="text-xs font-semibold text-stone-600">
                         {snapshot.currentQ.shadeName} · {snapshot.currentQ.gridSize}×
@@ -649,12 +727,15 @@ export default function IndexPage() {
                         return (
                           <View
                             key={m}
+                            hoverClass={hl ? 'none' : 'cc-matrix-cell--pressed'}
+                            hoverStartTime={15}
+                            hoverStayTime={110}
                             className={
                               isReveal
-                                ? 'w-full aspect-square rounded-lg border-2 border-amber-400 shadow-md'
+                                ? 'w-full aspect-square rounded-lg border-2 border-amber-400 shadow-md cc-matrix-cell cc-matrix-cell--correct'
                                 : isWrong
-                                  ? 'w-full aspect-square rounded-lg border-2 border-stone-900 opacity-60'
-                                  : 'w-full aspect-square rounded-lg border border-black/10'
+                                  ? 'w-full aspect-square rounded-lg border-2 border-stone-900 opacity-70 cc-matrix-cell cc-matrix-cell--wrong'
+                                  : 'w-full aspect-square rounded-lg border border-black/10 cc-matrix-cell'
                             }
                             style={{ backgroundColor: m === qB.oddIndex ? qB.oddHex : qB.baseHex }}
                             onClick={() => game.handleSelectAnswer(m)}
@@ -665,19 +746,24 @@ export default function IndexPage() {
                   </View>
                 )}
 
-                <View className="pt-2 border-t border-stone-100 h-9 flex items-center justify-center">
+                <View className="pt-2 border-t border-stone-100 h-9 flex items-center justify-center overflow-hidden">
                   {game.feedbackBanner ? (
                     <Text
+                      key={`fb-${playingQuestionKey}-${game.feedbackBanner.text}`}
                       className={
                         game.feedbackBanner.isOk
-                          ? 'text-xs font-bold text-emerald-700'
-                          : 'text-xs font-bold text-rose-700'
+                          ? snapshot.combo >= 10
+                            ? 'text-xs font-bold cc-feedback-banner cc-feedback--gold'
+                            : 'text-xs font-bold cc-feedback-banner cc-feedback--success'
+                          : 'text-xs font-bold cc-feedback-banner cc-feedback--error'
                       }
                     >
                       {game.feedbackBanner.text}
                     </Text>
                   ) : game.countdownBig > 0 ? (
-                    <Text className="text-base font-bold text-rose-600">最后 {game.countdownBig} 秒冲刺！</Text>
+                    <Text key={`cd-${game.countdownBig}`} className="text-base font-bold text-rose-600 cc-countdown-pulse">
+                      最后 {game.countdownBig} 秒！
+                    </Text>
                   ) : (
                     <Text className="text-xs text-stone-400">
                       已答对 {snapshot.stats.totalCorrect} 题 · 最高连击 {snapshot.maxCombo}x
@@ -686,57 +772,73 @@ export default function IndexPage() {
                 </View>
               </View>
             </View>
-
-            <View className="pt-1 flex items-center justify-center">
-              <Text className="text-xs text-stone-400">
-                10 连击触发 FEVER +1.5s · 保持节奏冲刺高分段
-              </Text>
-            </View>
           </View>
         </ScrollView>
       ) : null}
 
-      {/* 3. RESULT 高定战报视图 */}
+      {/* 3. RESULT 紧凑一屏结算页（顶部关注引导 + 成绩主卡 + 复盘直出 + 双层操作） */}
       {snapshot.screen === 'RESULT' && report ? (
         <ScrollView scrollY className="flex-1 min-h-0 w-full">
-          <View className="px-4 pt-2 flex flex-col gap-3" style={safeBottomStyle}>
-            <View className="rounded-2xl bg-white border border-stone-200 overflow-hidden shadow-sm">
-              <View className="p-4 flex flex-col justify-between gap-4" style={{ backgroundColor: report.tierHex }}>
-                <View className="flex flex-row items-center justify-between">
-                  <Text className="text-xs font-semibold tracking-wider text-white/90">{report.kicker}</Text>
-                  {report.isNewBest ? (
-                    <View className="px-2.5 py-0.5 rounded-full bg-white/25">
-                      <Text className="text-xs font-bold text-white">NEW BEST</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text className="text-lg font-bold tracking-widest text-white">{report.tierEn}</Text>
-              </View>
+          <View
+            key={`res-${snapshot.runId}`}
+            className="px-4 pt-1 flex flex-col gap-2 cc-result-enter"
+            style={safeBottomStyle}
+          >
+            {/* 顶部关注引导（仅指引用户点击上方抖音原生「关注」按钮，每局有限播放） */}
+            <View
+              key={`follow-${snapshot.runId}`}
+              className="rounded-2xl bg-rose-50/95 border border-rose-200/80 px-3.5 py-1.5 flex flex-col items-center justify-center gap-0.5 cc-follow-guide"
+            >
+              <Text className="text-sm font-bold text-rose-700 cc-follow-arrow">↑</Text>
+              <Text className="text-xs font-semibold text-stone-800">
+                喜欢口红挑战？点上方「<Text className="text-rose-700 font-bold">关注</Text>」
+              </Text>
+            </View>
 
-              <View className="p-4 flex flex-col gap-3">
-                <View className="flex flex-row items-baseline justify-between">
-                  <Text className="text-2xl font-bold text-stone-900">{report.tierName}</Text>
-                  <View className="flex flex-row items-baseline gap-1">
-                    <Text className="text-3xl font-bold text-rose-700">{report.score}</Text>
+            {/* 核心成绩卡片（细色带保留段位色，全部关键信息一屏直出不折叠） */}
+            <View className="rounded-2xl bg-white border border-stone-200 overflow-hidden shadow-sm">
+              <View className="w-full h-1.5" style={{ backgroundColor: report.tierHex }} />
+
+              <View className="p-3 flex flex-col gap-2">
+                {/* 段位与分数 */}
+                <View className="flex flex-row items-center justify-between gap-2">
+                  <View className="flex flex-row items-center gap-1.5 flex-1 min-w-0">
+                    <View
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: report.tierHex }}
+                    />
+                    <Text className="text-xl font-bold text-stone-900 truncate cc-result-tier-enter">
+                      {report.tierName}
+                    </Text>
+                    {report.isNewBest ? (
+                      <View className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 shrink-0 cc-new-best-shine">
+                        <Text className="text-xs font-bold text-amber-800">NEW BEST</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View className="flex flex-row items-baseline gap-0.5 shrink-0 cc-result-score-enter">
+                    <Text className="text-3xl font-bold text-rose-700 leading-none">{report.score}</Text>
                     <Text className="text-xs text-stone-500">分</Text>
                   </View>
                 </View>
 
+                {/* 全服排名与下一段位 */}
                 <View className="flex flex-col gap-0.5">
                   <Text className="text-xs text-stone-500">
                     {game.serverRankInfo?.myRank
-                      ? `全服真实排名：第 ${game.serverRankInfo.myRank} 名（共 ${game.serverRankInfo.totalPlayers} 人参与）`
+                      ? `全服排名：第 ${game.serverRankInfo.myRank} 名 · 共 ${game.serverRankInfo.totalPlayers} 人`
                       : report.subline}
                   </Text>
-                  <Text className="text-xs font-semibold text-amber-700">{report.nextTierText}</Text>
+                  <Text className="text-xs font-medium text-amber-700">{report.nextTierText}</Text>
                 </View>
 
+                {/* 好友 PK 战果（仅 PK 局展示） */}
                 {report.pkTarget ? (
                   <View
                     className={
                       report.score >= report.pkTarget.score
-                        ? 'rounded-xl bg-emerald-50 border border-emerald-200 p-3'
-                        : 'rounded-xl bg-rose-50 border border-rose-200 p-3'
+                        ? 'rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5'
+                        : 'rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5'
                     }
                   >
                     <Text
@@ -747,73 +849,107 @@ export default function IndexPage() {
                       }
                     >
                       {report.score > report.pkTarget.score
-                        ? `同题 PK 胜出！反超对手 +${report.score - report.pkTarget.score} 分`
+                        ? `挑战胜出！反超好友 +${report.score - report.pkTarget.score} 分`
                         : report.score === report.pkTarget.score
-                          ? `棋逢对手！与挑战者打成平手（${report.score} 分）`
-                          : `惜败 ${report.pkTarget.score - report.score} 分（对手 ${report.pkTarget.score} 分），再来一局翻盘！`}
+                          ? `双方平分秋色（${report.score} 分）`
+                          : `惜败 ${report.pkTarget.score - report.score} 分（好友 ${report.pkTarget.score} 分），再来一局翻盘`}
                     </Text>
                   </View>
                 ) : null}
 
-                <View className="rounded-xl bg-amber-50 border-l-4 border-amber-500 p-3 flex flex-col gap-1">
-                  <View className="flex flex-row items-center justify-between">
-                    <Text className="text-xs font-bold text-amber-900">
-                      {game.aiReviewText ? 'AI 时尚主编毒舌诊断' : '色感实验室评语'}
-                    </Text>
-                    {game.aiReviewLoading ? (
-                      <Text className="text-xs text-amber-700">主编正在审视你的错题…</Text>
-                    ) : null}
-                  </View>
-                  <Text className="text-sm leading-5 text-stone-800">
-                    {game.aiReviewText || report.quote}
-                  </Text>
-                </View>
-
-                <View className="flex flex-col gap-2.5 pt-2 border-t border-stone-100">
-                  {report.meters.map((m) => (
-                    <View key={m.label} className="flex flex-col gap-1">
+                {/* 本局点评（首屏最多 2 行，超长可点展开） */}
+                {(() => {
+                  const reviewContent = game.aiReviewText || report.quote;
+                  const canToggleReview = reviewContent.length > 38;
+                  return (
+                    <View className="rounded-xl bg-amber-50/90 border-l-4 border-amber-500 px-3 py-2 flex flex-col gap-0.5 cc-ai-review-enter">
                       <View className="flex flex-row items-center justify-between">
-                        <Text className="text-xs text-stone-600">{m.label}</Text>
-                        <Text className="text-xs font-bold text-stone-900">{m.valText}</Text>
+                        <Text className="text-xs font-bold text-amber-900">本局点评</Text>
+                        {game.aiReviewLoading ? (
+                          <Text className="text-xs text-amber-700">生成中…</Text>
+                        ) : canToggleReview ? (
+                          <Text
+                            className="text-xs font-medium text-amber-700"
+                            onClick={() => setAiReviewExpanded((v) => !v)}
+                          >
+                            {aiReviewExpanded ? '收起' : '展开'}
+                          </Text>
+                        ) : null}
                       </View>
-                      <View className="w-full h-2 rounded-full bg-stone-100 overflow-hidden">
-                        <View
-                          className="h-full rounded-full bg-rose-700"
-                          style={{ width: m.pct <= 0 ? '0%' : `${Math.max(4, Math.min(100, m.pct))}%` }}
-                        />
-                      </View>
+                      <Text
+                        className={
+                          aiReviewExpanded
+                            ? 'text-xs leading-5 text-stone-800'
+                            : 'text-xs leading-5 text-stone-800 cc-line-clamp-2'
+                        }
+                        onClick={() => {
+                          if (canToggleReview) setAiReviewExpanded((v) => !v);
+                        }}
+                      >
+                        {reviewContent}
+                      </Text>
                     </View>
-                  ))}
-                  <Text className="text-xs text-stone-500 pt-1">{report.summary}</Text>
+                  );
+                })()}
+
+                {/* 3 项核心能力紧凑横排指标卡 + 一行汇总 */}
+                <View className="flex flex-col gap-1.5">
+                  <View className="grid grid-cols-3 gap-2">
+                    {report.meters.map((m, idx) => {
+                      const shortLabel = COMPACT_METER_LABELS[idx] || m.label;
+                      const displayVal = m.valText === '未出题' ? '—' : `${m.pct}%`;
+                      return (
+                        <View
+                          key={m.label}
+                          className="rounded-xl bg-stone-50 border border-stone-100 px-2 py-1.5 flex flex-col items-center gap-0.5"
+                        >
+                          <Text className="text-xs text-stone-500">{shortLabel}</Text>
+                          <Text className="text-base font-bold text-stone-900 leading-tight">{displayVal}</Text>
+                          <View className="w-full h-1 rounded-full bg-stone-200/80 overflow-hidden mt-0.5">
+                            <View
+                              className="h-full rounded-full bg-rose-700 cc-meter-fill"
+                              style={{ width: m.pct <= 0 ? '0%' : `${Math.max(6, Math.min(100, m.pct))}%` }}
+                            />
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                  <Text className="text-xs text-stone-500 text-center">{report.summary}</Text>
                 </View>
 
+                {/* 失误复盘与全网易错色号直出（无折叠按钮，紧凑一屏排布） */}
                 {report.mistakes.length > 0 ? (
-                  <View className="flex flex-col gap-2 pt-2 border-t border-stone-100">
+                  <View className="flex flex-col gap-1 pt-1.5 border-t border-stone-100">
                     <Text className="text-xs font-bold text-stone-800">本局失误复盘</Text>
                     {report.mistakes.map((mk, i) => (
                       <View
                         key={`${mk.label}-${i}`}
-                        className="rounded-xl bg-stone-50 px-3 py-2 flex flex-row items-center justify-between gap-2"
+                        className={`rounded-lg bg-stone-50 px-2.5 py-1.5 flex flex-row items-center justify-between gap-2 cc-mistake-item cc-mistake-delay-${Math.min(i, 2)}`}
                       >
                         <View className="flex flex-row items-center gap-1.5 flex-1 overflow-hidden">
-                          <View className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: mk.hexA }} />
-                          <View className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: mk.hexB }} />
+                          <View className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: mk.hexA }} />
+                          <View className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: mk.hexB }} />
                           <Text className="text-xs text-stone-800 truncate">{mk.label}</Text>
                         </View>
                         <Text className="text-xs text-stone-500 shrink-0">{mk.tagText}</Text>
                       </View>
                     ))}
                   </View>
+                ) : report.correctCount > 0 ? (
+                  <View className="pt-1.5 border-t border-stone-100 flex items-center justify-center">
+                    <Text className="text-xs font-medium text-emerald-700">本局零失误，眼力很稳！</Text>
+                  </View>
                 ) : null}
 
                 {game.topFailShades.length > 0 ? (
-                  <View className="rounded-xl bg-rose-50 px-3 py-2.5 flex flex-col gap-1">
-                    <Text className="text-xs font-bold text-rose-900">全网最易翻车色号 TOP</Text>
+                  <View className="rounded-xl bg-rose-50 px-3 py-2 flex flex-col gap-0.5">
+                    <Text className="text-xs font-bold text-rose-900">全网易错色号 TOP</Text>
                     {game.topFailShades.slice(0, 2).map((item) => {
                       const shade = LIPSTICK_SHADES.find((s) => s.id === item.shadeId);
                       return (
-                        <Text key={item.shadeId} className="text-xs text-rose-800">
-                          · {shade ? shade.name : item.shadeId}：全网 {item.failRatePct}% 翻车（易混「
+                        <Text key={item.shadeId} className="text-xs text-rose-800 truncate">
+                          · {shade ? shade.name : item.shadeId}：全网 {item.failRatePct}% 易错（易混「
                           {item.confusedName}」）
                         </Text>
                       );
@@ -823,17 +959,21 @@ export default function IndexPage() {
               </View>
             </View>
 
-            <View className="flex flex-col gap-2.5">
+            {/* 紧凑双层操作区：主按钮分享挑战 + 次级三键同行 */}
+            <View className="flex flex-col gap-2">
               <UiButton
                 openType="share"
-                className="w-full py-3.5 rounded-xl bg-rose-700 text-base font-bold text-white leading-none flex items-center justify-center m-0 shadow-sm"
+                className="w-full py-3 rounded-xl bg-rose-700 text-base font-bold text-white leading-none flex items-center justify-center m-0 shadow-sm cc-pressable"
               >
-                转发好友同题 PK
+                邀请好友挑战
               </UiButton>
 
-              <View className="flex flex-row gap-2.5">
+              <View className="flex flex-row gap-2">
                 <View
-                  className="flex-1 py-3 rounded-xl bg-stone-900 flex items-center justify-center"
+                  hoverClass="cc-pressable--pressed"
+                  hoverStartTime={15}
+                  hoverStayTime={100}
+                  className="flex-1 py-2.5 rounded-xl bg-stone-900 flex items-center justify-center cc-pressable"
                   onClick={() => {
                     if (report.mode === 'pk') {
                       game.startGame('pk', {
@@ -851,16 +991,22 @@ export default function IndexPage() {
                   <Text className="text-sm font-bold text-white">再来一局</Text>
                 </View>
                 <View
-                  className="flex-1 py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center"
+                  hoverClass="cc-pressable--pressed"
+                  hoverStartTime={15}
+                  hoverStayTime={100}
+                  className="flex-1 py-2.5 rounded-xl bg-white border border-stone-200 flex items-center justify-center cc-pressable"
                   onClick={() => openLeaderboardModal(report.mode === 'daily' ? 'daily' : 'all')}
                 >
                   <Text className="text-sm font-semibold text-stone-800">全服榜单</Text>
                 </View>
                 <View
-                  className="flex-1 py-3 rounded-xl bg-white border border-stone-200 flex items-center justify-center"
+                  hoverClass="cc-pressable--pressed"
+                  hoverStartTime={15}
+                  hoverStayTime={100}
+                  className="px-4 py-2.5 rounded-xl bg-stone-100 border border-stone-200/80 flex items-center justify-center shrink-0 cc-pressable"
                   onClick={game.quitToHome}
                 >
-                  <Text className="text-sm font-semibold text-stone-800">回首页</Text>
+                  <Text className="text-sm font-medium text-stone-600">回首页</Text>
                 </View>
               </View>
             </View>
@@ -868,7 +1014,7 @@ export default function IndexPage() {
         </ScrollView>
       ) : null}
 
-      {/* 4. 弹层 A：60 支口红图鉴（动态避让顶部胶囊 + 点击遮罩关闭 + 底部安全区） */}
+      {/* 4. 弹层 A：100 款唇色图鉴（动态避让顶部胶囊 + 点击遮罩关闭 + 底部安全区） */}
       {collectionOpen ? (
         <View
           className="fixed inset-0 z-50 bg-black/50 flex flex-col justify-end"
@@ -882,9 +1028,9 @@ export default function IndexPage() {
           >
             <View className="flex flex-row items-center justify-between shrink-0">
               <View className="flex flex-col">
-                <Text className="text-base font-bold text-stone-900">60 支高定口红图鉴</Text>
+                <Text className="text-base font-bold text-stone-900">100 款唇色图鉴</Text>
                 <Text className="text-xs text-stone-500">
-                  已点亮 {profile.unlockedShades.length} / {game.totalShadesCount} 支（答对试色题自动解锁）
+                  已点亮 {profile.unlockedShades.length} / {game.totalShadesCount} 款（答对试色题自动解锁）
                 </Text>
               </View>
               <View
@@ -974,7 +1120,7 @@ export default function IndexPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <View className="flex flex-row items-center justify-between shrink-0">
-              <Text className="text-base font-bold text-stone-900">全服色感排行榜</Text>
+              <Text className="text-base font-bold text-stone-900">全服榜单</Text>
               <View
                 className="px-3 py-1 rounded-full bg-white border border-stone-200 shrink-0"
                 onClick={() => setRankModalOpen(false)}
@@ -993,7 +1139,7 @@ export default function IndexPage() {
                 onClick={() => openLeaderboardModal('daily')}
               >
                 <Text className={rankBoard === 'daily' ? 'text-xs font-bold text-white' : 'text-xs text-stone-700'}>
-                  今日同题榜 ({dateBadge})
+                  今日榜 ({dateBadge})
                 </Text>
               </View>
               <View
@@ -1005,7 +1151,7 @@ export default function IndexPage() {
                 onClick={() => openLeaderboardModal('all')}
               >
                 <Text className={rankBoard === 'all' ? 'text-xs font-bold text-white' : 'text-xs text-stone-700'}>
-                  全色系总榜
+                  总榜
                 </Text>
               </View>
             </View>

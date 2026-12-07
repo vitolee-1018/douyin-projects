@@ -1,0 +1,549 @@
+/* ==========================================================================
+ * 《30秒口红色感挑战》高定美妆交互与动效样式表（cc- 前缀隔离，兼容抖音小程序）
+ * 配色基调：暖白 #FFFBEB / 裸粉 #FDF2F4 / 玫瑰红 #BE123C / 香槟金 #D4A459
+ * ========================================================================== */
+
+/* --------------------------------------------------------------------------
+ * 1. 通用轻奢按压态（View hoverClass + :active 双兜底，不改变布局尺寸）
+ * -------------------------------------------------------------------------- */
+.cc-pressable {
+  transition:
+    transform 130ms ease-out,
+    box-shadow 160ms ease,
+    border-color 160ms ease,
+    opacity 130ms ease;
+}
+
+.cc-pressable:active,
+.cc-pressable--pressed {
+  transform: scale(0.97);
+  opacity: 0.94;
+}
+
+/* --------------------------------------------------------------------------
+ * 2. A 类答题选项（按压 / 答对轻弹光晕 / 答错克制抖动）
+ * -------------------------------------------------------------------------- */
+.cc-option {
+  transition:
+    transform 130ms ease-out,
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease,
+    opacity 180ms ease;
+  will-change: transform;
+}
+
+.cc-option:active,
+.cc-option--pressed {
+  transform: scale(0.965);
+  border-color: #c8a26a;
+  box-shadow: 0 4px 12px rgba(136, 19, 55, 0.1);
+}
+
+.cc-option--correct {
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2), 0 6px 16px rgba(16, 185, 129, 0.16);
+  animation: cc-correct-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cc-option--correct-gold {
+  border-color: #d4a459;
+  box-shadow: 0 0 0 3px rgba(212, 164, 89, 0.28), 0 6px 16px rgba(212, 164, 89, 0.22);
+  animation: cc-correct-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cc-option--wrong {
+  border-color: #e11d48;
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.16);
+  animation: cc-wrong-shake 300ms ease-out forwards;
+}
+
+/* --------------------------------------------------------------------------
+ * 3. B 类找不同矩阵格子（与 A 类同源动效语言）
+ * -------------------------------------------------------------------------- */
+.cc-matrix-cell {
+  transition:
+    transform 120ms ease-out,
+    box-shadow 160ms ease,
+    border-color 160ms ease,
+    opacity 160ms ease;
+  will-change: transform;
+}
+
+.cc-matrix-cell:active,
+.cc-matrix-cell--pressed {
+  transform: scale(0.93);
+  box-shadow: 0 2px 8px rgba(28, 25, 23, 0.18);
+}
+
+.cc-matrix-cell--correct {
+  z-index: 2;
+  box-shadow: 0 0 0 3px rgba(212, 164, 89, 0.45), 0 4px 12px rgba(212, 164, 89, 0.32);
+  animation: cc-matrix-correct-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cc-matrix-cell--wrong {
+  animation: cc-wrong-shake 300ms ease-out forwards;
+}
+
+/* --------------------------------------------------------------------------
+ * 4. 答题反馈文字 / 时间加减浮动 / 图鉴解锁徽章
+ * -------------------------------------------------------------------------- */
+.cc-feedback-banner {
+  display: inline-block;
+  animation: cc-feedback-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cc-feedback--success {
+  color: #047857;
+}
+
+.cc-feedback--gold {
+  color: #b45309;
+}
+
+.cc-feedback--error {
+  color: #be123c;
+}
+
+.cc-time-delta {
+  display: inline-block;
+  pointer-events: none;
+  animation: cc-float-up 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.cc-unlock-badge {
+  animation: cc-feedback-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* --------------------------------------------------------------------------
+ * 5. FEVER 柔光 / COMBO 弹跳 / HUD 分数 / 进度条 / 最后 3 秒脉冲
+ * -------------------------------------------------------------------------- */
+.cc-play-card {
+  transition:
+    border-color 220ms ease,
+    box-shadow 260ms ease;
+}
+
+.cc-fever-glow {
+  border-color: #d4a459;
+  animation: cc-fever-pulse 2200ms ease-in-out infinite;
+}
+
+.cc-fever-hit {
+  box-shadow: 0 0 0 4px rgba(212, 164, 89, 0.32), 0 8px 22px rgba(212, 164, 89, 0.22);
+  animation: cc-fever-hit-flash 420ms ease-out forwards;
+}
+
+.cc-fever-badge {
+  animation: cc-fever-badge-breathe 1800ms ease-in-out infinite;
+}
+
+.cc-combo-pop {
+  animation: cc-combo-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cc-score-pop {
+  display: inline-block;
+  animation: cc-score-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cc-timer-fill {
+  transition:
+    width 80ms linear,
+    background-color 220ms ease;
+}
+
+.cc-timer-urgent {
+  animation: cc-countdown-pulse 680ms ease-in-out infinite;
+}
+
+.cc-countdown-pulse {
+  display: inline-block;
+  animation: cc-countdown-pulse 650ms ease-in-out infinite;
+}
+
+/* --------------------------------------------------------------------------
+ * 6. 新题切换（仅作用于标题与选项区，Canvas 节点保持稳定不卸载）
+ * -------------------------------------------------------------------------- */
+.cc-question-enter {
+  animation: cc-question-enter 260ms ease-out forwards;
+}
+
+.cc-options-enter {
+  animation: cc-options-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* --------------------------------------------------------------------------
+ * 7. 首页试色预览（色号圆点 / 色名淡入 / 色系胶囊）
+ * -------------------------------------------------------------------------- */
+.cc-swatch-dot {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    border-color 180ms ease;
+}
+
+.cc-swatch-dot--active {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px #fffbeb, 0 0 0 3.5px #292524, 0 4px 10px rgba(28, 25, 23, 0.16);
+}
+
+.cc-shade-title-enter {
+  display: inline-block;
+  animation: cc-shade-title-enter 240ms ease-out forwards;
+}
+
+.cc-family-chip {
+  transition:
+    transform 130ms ease-out,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.cc-family-chip:active,
+.cc-family-chip--pressed {
+  transform: scale(0.95);
+}
+
+/* --------------------------------------------------------------------------
+ * 8. 结果页高定战报入场动效（轻奢克制，不影响阅读与分享）
+ * -------------------------------------------------------------------------- */
+.cc-result-enter {
+  animation: cc-page-enter 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cc-result-tier-enter {
+  display: inline-block;
+  animation: cc-tier-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+.cc-result-score-enter {
+  display: inline-block;
+  animation: cc-tier-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.cc-new-best-shine {
+  box-shadow: 0 0 0 1px rgba(253, 230, 138, 0.65), 0 0 14px rgba(251, 191, 36, 0.4);
+  animation: cc-new-best-shine 720ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
+.cc-ai-review-enter {
+  animation: cc-options-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+}
+
+.cc-mistake-item {
+  animation: cc-mistake-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cc-mistake-delay-0 {
+  animation-delay: 240ms;
+}
+
+.cc-mistake-delay-1 {
+  animation-delay: 320ms;
+}
+
+.cc-mistake-delay-2 {
+  animation-delay: 400ms;
+}
+
+.cc-meter-fill {
+  transition: width 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* --------------------------------------------------------------------------
+ * 8b. 结算页顶部关注引导动效（每局有限次数播放：箭头弹跳 3 次 / 光晕呼吸 2 次）
+ * -------------------------------------------------------------------------- */
+.cc-follow-guide {
+  box-shadow: 0 2px 10px rgba(190, 18, 60, 0.08);
+  animation:
+    cc-follow-guide-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    cc-follow-halo 1100ms ease-in-out 260ms 2;
+}
+
+.cc-follow-arrow {
+  display: inline-block;
+  line-height: 1;
+  animation: cc-follow-arrow-bounce 660ms ease-in-out 220ms 3;
+}
+
+.cc-line-clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------------------------
+ * 9. 关键帧定义
+ * -------------------------------------------------------------------------- */
+@keyframes cc-correct-pop {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.045);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cc-matrix-correct-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cc-wrong-shake {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  20% {
+    transform: translateX(-5px);
+    opacity: 0.85;
+  }
+  45% {
+    transform: translateX(5px);
+    opacity: 0.82;
+  }
+  70% {
+    transform: translateX(-3px);
+    opacity: 0.86;
+  }
+  88% {
+    transform: translateX(2px);
+    opacity: 0.88;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 0.88;
+  }
+}
+
+@keyframes cc-feedback-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cc-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.06);
+  }
+  65% {
+    opacity: 0.95;
+    transform: translateY(-7px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.96);
+  }
+}
+
+@keyframes cc-score-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cc-combo-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes cc-fever-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(212, 164, 89, 0.24), 0 6px 18px rgba(212, 164, 89, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(212, 164, 89, 0.38), 0 8px 24px rgba(212, 164, 89, 0.24);
+  }
+}
+
+@keyframes cc-fever-badge-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.28);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.14);
+  }
+}
+
+@keyframes cc-fever-hit-flash {
+  0% {
+    box-shadow: 0 0 0 2px rgba(212, 164, 89, 0.35), 0 6px 18px rgba(212, 164, 89, 0.22);
+  }
+  45% {
+    box-shadow: 0 0 0 5px rgba(212, 164, 89, 0.48), 0 10px 26px rgba(212, 164, 89, 0.32);
+  }
+  100% {
+    box-shadow: 0 0 0 2px rgba(212, 164, 89, 0.24), 0 6px 18px rgba(212, 164, 89, 0.14);
+  }
+}
+
+@keyframes cc-countdown-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.07);
+    opacity: 0.85;
+  }
+}
+
+@keyframes cc-question-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cc-options-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cc-shade-title-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cc-page-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cc-tier-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes cc-new-best-shine {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes cc-mistake-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cc-follow-guide-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cc-follow-arrow-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes cc-follow-halo {
+  0%,
+  100% {
+    box-shadow: 0 2px 10px rgba(190, 18, 60, 0.08), 0 0 0 0 rgba(212, 164, 89, 0.16);
+  }
+  50% {
+    box-shadow: 0 4px 14px rgba(190, 18, 60, 0.14), 0 0 0 4px rgba(212, 164, 89, 0.24);
+  }
+}

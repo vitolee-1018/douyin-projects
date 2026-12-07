@@ -10,6 +10,7 @@ import { useDidHide, useDidShow, useLoad, useUnload } from '@tarojs/taro';
 import {
   ColorChallengeEngine,
   LIPSTICK_SHADES,
+  SHADE_FAMILIES,
   createDefaultProfile,
   getBeijingDateKey,
   getDailySeed,
@@ -45,7 +46,7 @@ import {
 
 const PROFILE_STORAGE_KEY = 'dy_cc_profile_v1';
 const WARMUP_HANDOFF_KEY = 'cc_warmup_handoff';
-const VALID_FAMILIES = new Set<ShadeFamilyKey>(['all', 'tomato', 'crimson', 'rose', 'milktea', 'berry', 'coral']);
+const VALID_FAMILIES = new Set<ShadeFamilyKey>(SHADE_FAMILIES.map((f) => f.key));
 
 function safeDecodeURIComponent(raw: string | undefined, fallback = ''): string {
   if (typeof raw !== 'string' || !raw) return fallback;

@@ -1,7 +1,7 @@
 // AUTO-SYNCED FROM shared/color-challenge-core/shades.config.ts — DO NOT EDIT DIRECTLY (run `node scripts/sync-shared.mjs`)
 /**
  * 《30秒口红色感挑战》核心静态配置表
- * 对应原版：shades-data.js 全量 60 支无商标真实口红、6 大色系、4 种质地、9 档段位与金句
+ * 100 款精选无商标唇色、10 大色系、4 种质地、9 档段位与金句
  */
 import type {
   FinishKey,
@@ -12,7 +12,7 @@ import type {
   WarmupPreviewTier,
 } from './types';
 
-// 原版规则：60 支无商标经典真实口红色号（6 大美妆色系 × 10 支 × 4 种质地）
+// 100 款精选无商标唇色（10 大美妆色系 × 10 款 × 4 种质地，完整保留原有 60 款）
 export const LIPSTICK_SHADES: readonly LipstickShade[] = [
   // 1. 番茄橘棕（101-110）
   { id: '101', name: '烂番茄红', family: 'tomato', finish: 'gloss', hex: '#B8332A', tag: '黄皮显白王者' },
@@ -85,6 +85,54 @@ export const LIPSTICK_SHADES: readonly LipstickShade[] = [
   { id: '608', name: '粉橘郁金香', family: 'coral', finish: 'satin', hex: '#D96F6B', tag: '法式优雅暖粉' },
   { id: '609', name: '奶油杏桃', family: 'coral', finish: 'velvet', hex: '#D48373', tag: '低饱和元气杏' },
   { id: '610', name: '血橙苏打', family: 'coral', finish: 'gloss', hex: '#DA5E52', tag: '活力透亮血橙' },
+
+  // 7. 裸杏奶杏（701-710）
+  { id: '701', name: '奶油裸杏', family: 'nude', finish: 'velvet', hex: '#E5BFA9', tag: '温柔素颜奶杏' },
+  { id: '702', name: '清透白桃裸', family: 'nude', finish: 'gloss', hex: '#EBB8B4', tag: '纯欲玻璃裸粉' },
+  { id: '703', name: '燕麦裸棕', family: 'nude', finish: 'matte', hex: '#C69D88', tag: '高级冷淡裸棕' },
+  { id: '704', name: '蜜杏奶霜', family: 'nude', finish: 'satin', hex: '#E4A88B', tag: '丝滑奶油浅杏' },
+  { id: '705', name: '柔雾蜜裸粉', family: 'nude', finish: 'velvet', hex: '#D8A2A4', tag: '早八伪素颜粉' },
+  { id: '706', name: '蜂蜜裸茶', family: 'nude', finish: 'gloss', hex: '#D19376', tag: '清透蜜糖裸棕' },
+  { id: '707', name: '砂岩暖裸', family: 'nude', finish: 'matte', hex: '#B5897C', tag: '欧美雾面暖裸' },
+  { id: '708', name: '粉杏羊绒', family: 'nude', finish: 'satin', hex: '#E6B3A1', tag: '软糯浅粉杏调' },
+  { id: '709', name: '冷杏灰裸', family: 'nude', finish: 'velvet', hex: '#C9A29A', tag: '清冷低饱和裸' },
+  { id: '710', name: '焦糖脆杏', family: 'nude', finish: 'satin', hex: '#D99E89', tag: '日杂暖调裸杏' },
+
+  // 8. 可可摩卡（801-810）
+  { id: '801', name: '熔岩黑巧', family: 'cocoa', finish: 'matte', hex: '#5F2F28', tag: '浓郁暗黑巧棕' },
+  { id: '802', name: '焦糖摩卡', family: 'cocoa', finish: 'gloss', hex: '#834A33', tag: '镜面焦糖深咖' },
+  { id: '803', name: '生巧可可', family: 'cocoa', finish: 'velvet', hex: '#723F35', tag: '绵密生巧唇泥' },
+  { id: '804', name: '烘培栗子棕', family: 'cocoa', finish: 'satin', hex: '#8C5236', tag: '醇厚丝缎栗棕' },
+  { id: '805', name: '浓缩意式咖', family: 'cocoa', finish: 'matte', hex: '#4D2923', tag: '冷酷深焙咖棕' },
+  { id: '806', name: '太妃黑糖', family: 'cocoa', finish: 'gloss', hex: '#773A27', tag: '清透黑糖焦棕' },
+  { id: '807', name: '红棕可可泥', family: 'cocoa', finish: 'velvet', hex: '#763331', tag: '复古红调可可' },
+  { id: '808', name: '榛果深棕', family: 'cocoa', finish: 'satin', hex: '#643E32', tag: '秋冬美拉德棕' },
+  { id: '809', name: '烟熏胡桃', family: 'cocoa', finish: 'matte', hex: '#7B4E44', tag: '高级烟熏胡桃' },
+  { id: '810', name: '可可松露', family: 'cocoa', finish: 'matte', hex: '#5D2F31', tag: '冷调暗棕松露' },
+
+  // 9. 冷调梅紫（901-910）
+  { id: '901', name: '冷萃葡萄', family: 'plum', finish: 'gloss', hex: '#7E2E5C', tag: '清透冷调葡萄' },
+  { id: '902', name: '烟熏梅紫', family: 'plum', finish: 'velvet', hex: '#88476A', tag: '清冷灰调紫红' },
+  { id: '903', name: '暗夜桑葚紫', family: 'plum', finish: 'matte', hex: '#642450', tag: '气场冷暗梅紫' },
+  { id: '904', name: '紫苏红酒', family: 'plum', finish: 'satin', hex: '#73264F', tag: '复古酒香梅红' },
+  { id: '905', name: '灰雾芋泥', family: 'plum', finish: 'velvet', hex: '#A46A88', tag: '低饱和灰紫粉' },
+  { id: '906', name: '冰晶黑提', family: 'plum', finish: 'gloss', hex: '#763664', tag: '冷艳玻璃黑提' },
+  { id: '907', name: '冷梅丝绒', family: 'plum', finish: 'matte', hex: '#943568', tag: '显白冷调梅红' },
+  { id: '908', name: '丁香梅子', family: 'plum', finish: 'satin', hex: '#A5547E', tag: '优雅丁香紫红' },
+  { id: '909', name: '暮紫无花果', family: 'plum', finish: 'velvet', hex: '#75415E', tag: '冷调暗紫无花' },
+  { id: '910', name: '暗紫黑莓', family: 'plum', finish: 'satin', hex: '#542141', tag: '深邃暗紫红酒' },
+
+  // 10. 亮调玫红（1001-1010）
+  { id: '1001', name: '高饱和亮玫', family: 'fuchsia', finish: 'matte', hex: '#D4226E', tag: '明艳女团亮玫' },
+  { id: '1002', name: '甜心芭比粉', family: 'fuchsia', finish: 'gloss', hex: '#EA629E', tag: '元气闪耀芭比' },
+  { id: '1003', name: '树莓火龙果', family: 'fuchsia', finish: 'velvet', hex: '#BC1F66', tag: '浓郁火龙果玫' },
+  { id: '1004', name: '霓虹桃粉', family: 'fuchsia', finish: 'satin', hex: '#E34085', tag: '冷白皮霓虹桃' },
+  { id: '1005', name: '粉钻玫红', family: 'fuchsia', finish: 'gloss', hex: '#DA3B72', tag: '晶透粉钻水光' },
+  { id: '1006', name: '蔷薇亮桃', family: 'fuchsia', finish: 'matte', hex: '#C73F80', tag: '复古明媚桃玫' },
+  { id: '1007', name: '莓果芭比泥', family: 'fuchsia', finish: 'velvet', hex: '#DF5587', tag: '丝绒软萌芭比' },
+  { id: '1008', name: '热恋牡丹粉', family: 'fuchsia', finish: 'satin', hex: '#C9255E', tag: '饱满牡丹亮玫' },
+  { id: '1009', name: '微甜杨桃粉', family: 'fuchsia', finish: 'satin', hex: '#F078A8', tag: '清甜水润桃粉' },
+  { id: '1010', name: '法式洋红', family: 'fuchsia', finish: 'matte', hex: '#A81C5C', tag: '复古浓郁洋红' },
 ];
 
 export const FINISH_LABELS: Record<FinishKey, string> = {
@@ -95,13 +143,17 @@ export const FINISH_LABELS: Record<FinishKey, string> = {
 };
 
 export const SHADE_FAMILIES: readonly ShadeFamilyMeta[] = [
-  { key: 'all', label: '全色系', shortLabel: '全色系', hex: '#C93B43', desc: '60 支全网热卖口红综合试炼' },
+  { key: 'all', label: '全色系', shortLabel: '全色系', hex: '#C93B43', desc: '100 款精选唇色综合挑战' },
   { key: 'tomato', label: '番茄橘棕', shortLabel: '番茄橘棕', hex: '#B8332A', desc: '烂番茄 / 冰糖柿子 / 赤茶橘棕' },
   { key: 'crimson', label: '复古正红', shortLabel: '复古正红', hex: '#B2182B', desc: '蓝调正红 / 车厘子 / 丝绒暗红' },
   { key: 'rose', label: '玫瑰豆沙', shortLabel: '玫瑰豆沙', hex: '#B36B70', desc: '干枯玫瑰 / 烟熏豆沙 / 灰粉冷茶' },
   { key: 'milktea', label: '乌龙奶茶', shortLabel: '乌龙奶茶', hex: '#BA7D6A', desc: '乌龙奶茶 / 烤奶肉桂 / 杏仁奶咖' },
   { key: 'berry', label: '浆果梅子', shortLabel: '浆果梅子', hex: '#8F2442', desc: '冰透浆果 / 甜酷梅子 / 红酒桑葚' },
   { key: 'coral', label: '樱花西柚', shortLabel: '樱花西柚', hex: '#E06B63', desc: '嫩粉樱花 / 元气西柚 / 珊瑚蜜橘' },
+  { key: 'nude', label: '裸杏奶杏', shortLabel: '裸杏奶杏', hex: '#E5BFA9', desc: '奶油裸杏 / 白桃裸粉 / 燕麦裸棕' },
+  { key: 'cocoa', label: '可可摩卡', shortLabel: '可可摩卡', hex: '#723F35', desc: '熔岩黑巧 / 焦糖摩卡 / 生巧可可' },
+  { key: 'plum', label: '冷调梅紫', shortLabel: '冷调梅紫', hex: '#7E2E5C', desc: '冷萃葡萄 / 烟熏梅紫 / 灰雾芋泥' },
+  { key: 'fuchsia', label: '亮调玫红', shortLabel: '亮调玫红', hex: '#D4226E', desc: '高饱和亮玫 / 甜心芭比 / 霓虹桃粉' },
 ];
 
 // 原版规则：9 档趣味段位体系（静态 quote 同时作为 AI 毒评超时/异常时的平滑降级兜底）

@@ -50,23 +50,64 @@ const {
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-// 1. 校验 60 支口红色库、6 大色系与 9 档段位完整性
-assert.equal(LIPSTICK_SHADES.length, 60, 'Shades count must be 60');
-assert.equal(SHADE_FAMILIES.length, 7, 'Families count must be 7 (all + 6)');
+// 1. 校验 100 款精选唇色、10 大色系（每系 10 款）、4 种质地分布、色差与 9 档段位完整性
+assert.equal(LIPSTICK_SHADES.length, 100, 'Shades count must be 100');
+assert.equal(SHADE_FAMILIES.length, 11, 'Families count must be 11 (all + 10)');
 assert.equal(RANK_TIERS.length, 9, 'Rank tiers count must be 9');
 const shadeIds = new Set(LIPSTICK_SHADES.map((s) => s.id));
-assert.equal(shadeIds.size, 60, 'All shade IDs must be unique');
+assert.equal(shadeIds.size, 100, 'All shade IDs must be unique');
+const shadeNames = new Set(LIPSTICK_SHADES.map((s) => s.name));
+assert.equal(shadeNames.size, 100, 'All shade names must be unique');
+
+const familyCounts = new Map();
+const finishCounts = new Map();
 for (const s of LIPSTICK_SHADES) {
   assert.match(s.hex, /^#[0-9A-Fa-f]{6}$/, `Invalid hex for shade ${s.id}`);
   assert.ok(s.name.length >= 2 && s.name.length <= 8, `Shade name length check: ${s.name}`);
+  assert.ok(s.tag.length >= 2, `Shade tag required: ${s.id}`);
+  familyCounts.set(s.family, (familyCounts.get(s.family) || 0) + 1);
+  finishCounts.set(s.finish, (finishCounts.get(s.finish) || 0) + 1);
+}
+assert.equal(familyCounts.size, 10, 'Exactly 10 concrete families required');
+for (const [fam, cnt] of familyCounts.entries()) {
+  assert.equal(cnt, 10, `Family ${fam} must have exactly 10 shades`);
+}
+for (const fin of ['gloss', 'velvet', 'matte', 'satin']) {
+  const cnt = finishCounts.get(fin) || 0;
+  assert.ok(cnt >= 20, `Finish ${fin} count too low: ${cnt}`);
+}
+
+// 校验新增 40 色与全库（含旧 60 色及新增色相互之间）无近似重复色（ΔE >= 3.0）
+const allLabs = LIPSTICK_SHADES.map((s) => hexToLab(s.hex));
+for (let i = 0; i < allLabs.length; i += 1) {
+  for (let j = Math.max(i + 1, 60); j < allLabs.length; j += 1) {
+    const de = deltaE2000(allLabs[i], allLabs[j]);
+    assert.ok(
+      de >= 3.0,
+      `Shade pair too close (${de.toFixed(2)}): ${LIPSTICK_SHADES[i].id}:${LIPSTICK_SHADES[i].name} vs ${LIPSTICK_SHADES[j].id}:${LIPSTICK_SHADES[j].name}`,
+    );
+  }
 }
 
 // 2. 校验每日 Seed 确定性
 assert.equal(getDailySeed('20261204'), getDailySeed('20261204'));
 assert.ok(getDailySeed('20261204') >= 1 && getDailySeed('20261204') <= 262143);
 
-// 3. 校验多组 Seed × 40 题（含 Q31+ 高难区间）：确定性复现、无泄题合成名、色差平滑收敛
-for (const [seed, fam] of [[42198, 'all'], [131071, 'tomato'], [77889, 'rose'], [55123, 'berry']]) {
+// 3. 校验全色系 + 全部 10 大单色系专场 × 40 题（440 题，含 Q22+ 6×6 矩阵与 Q31+ 区间）
+const testCases = [
+  [42198, 'all'],
+  [131071, 'tomato'],
+  [61234, 'crimson'],
+  [77889, 'rose'],
+  [82345, 'milktea'],
+  [55123, 'berry'],
+  [93456, 'coral'],
+  [104567, 'nude'],
+  [115678, 'cocoa'],
+  [126789, 'plum'],
+  [137890, 'fuchsia'],
+];
+for (const [seed, fam] of testCases) {
   const schedA = createQuestionScheduler(seed, fam);
   const schedB = createQuestionScheduler(seed, fam);
   let prevBMaxDe = 99;
@@ -201,4 +242,4 @@ for (const name of ['tap.wav', 'correct.wav', 'fever.wav', 'wrong.wav', 'finish.
   assert.equal(buf.readUInt16LE(34), 16, `${name} must be 16-bit PCM`);
 }
 
-console.log('✅ ALL STANDALONE CORE & AUDIO UNIT TESTS PASSED! (60 shades, 160 questions, state machine, warmup & 5×16-bit WAVs)');
+console.log('✅ ALL STANDALONE CORE & AUDIO UNIT TESTS PASSED! (100 shades, 10 families, 440 questions, state machine, warmup & 5×16-bit WAVs)');

@@ -4,7 +4,18 @@
  * 对应原版：shades-data.js / color-math.js / app.js 状态结构 + 抖音卡面 3 步热身 & 路线 1 服务端扩展类型
  */
 
-export type ShadeFamilyKey = 'all' | 'tomato' | 'crimson' | 'rose' | 'milktea' | 'berry' | 'coral';
+export type ShadeFamilyKey =
+  | 'all'
+  | 'tomato'
+  | 'crimson'
+  | 'rose'
+  | 'milktea'
+  | 'berry'
+  | 'coral'
+  | 'nude'
+  | 'cocoa'
+  | 'plum'
+  | 'fuchsia';
 
 export type ConcreteFamilyKey = Exclude<ShadeFamilyKey, 'all'>;
 

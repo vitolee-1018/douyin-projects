@@ -8,7 +8,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text } from '@tarojs/components';
 import { useCardTaro, useDidShow, useLoad, useReady } from '@tarojs/taro';
-import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard';
 import {
   extractOpenCardLoadData,
   resolveCardData,
@@ -168,21 +167,6 @@ export default function IndexPage() {
     [cardData],
   );
 
-  const handleOpenLanding = useCallback(
-    (finalCorrect: number, previewTitle: string) => {
-      const taro = taroRef.current;
-      if (!taro) return;
-      saveWarmupHandoff(finalCorrect, previewTitle);
-      const path = `pages/index/index?from=card&warmupCorrect=${encodeURIComponent(
-        String(finalCorrect),
-      )}&previewTitle=${encodeURIComponent(previewTitle)}&family=all`;
-      void navigateToMiniProgram(taro, { path }).catch((err) => {
-        console.error('[color-card] navigateToMiniProgram failed:', err);
-      });
-    },
-    [saveWarmupHandoff],
-  );
-
   const handlePickOption = useCallback(
     (step: WarmupCardStep, idx: number) => {
       if (locked || !cardData) return;
@@ -231,24 +215,6 @@ export default function IndexPage() {
     },
     [cardData, correctCount, locked, saveWarmupHandoff, stepIdx],
   );
-
-  const handleRestartWarmup = useCallback(() => {
-    if (stepTimerRef.current) {
-      clearTimeout(stepTimerRef.current);
-      stepTimerRef.current = null;
-    }
-    try {
-      taroRef.current?.removeStorageSync?.(WARMUP_HANDOFF_KEY);
-    } catch {
-      // 忽略清理异常
-    }
-    setPhase('quiz');
-    setStepIdx(0);
-    setCorrectCount(0);
-    setLocked(false);
-    setPickedIdx(null);
-    setFeedbackText('');
-  }, []);
 
   const initialView = cardData?.views.initial;
   const resultView = cardData?.views.result;
@@ -325,7 +291,7 @@ export default function IndexPage() {
           </View>
         ) : !isReadyQuiz || !initialView || !resultView || !matchedTier || !activeStep ? (
           <View className="widget-adaptive">
-            <Text className="widget-state-message">正在调配今日高定口红色卡…</Text>
+            <Text className="widget-state-message">正在调配今日口红色卡…</Text>
           </View>
         ) : phase === 'result' ? (
           <View className="cc-result-inner">
@@ -334,7 +300,9 @@ export default function IndexPage() {
             </View>
             <Text className="cc-result-title">{matchedTier.title}</Text>
             <Text className="cc-result-comment">{matchedTier.comment}</Text>
-            <Text className="cc-result-sub">{resultView.ctaHint}</Text>
+            <View className="cc-result-sub-pill">
+              <Text className="cc-result-sub">{resultView.ctaHint}</Text>
+            </View>
           </View>
         ) : (
           <View className="cc-quiz-inner">
@@ -448,26 +416,12 @@ export default function IndexPage() {
         )}
       </View>
 
-      {isReadyQuiz && resultView && matchedTier && activeStep ? (
-        phase === 'result' ? (
-          <View className="cc-result-actions">
-            <View
-              className="cc-cta-primary"
-              onClick={() => handleOpenLanding(correctCount, matchedTier.title)}
-            >
-              <Text className="cc-cta-primary-text">{resultView.ctaLabel}</Text>
-            </View>
-            <View className="cc-cta-ghost" onClick={handleRestartWarmup}>
-              <Text className="cc-cta-ghost-text">再测热身</Text>
-            </View>
-          </View>
-        ) : (
-          <View className="cc-footer-bar">
-            <Text className={feedbackText ? (feedbackOk ? 'cc-footer-ok' : 'cc-footer-err') : 'cc-footer-hint'}>
-              {feedbackText || activeStep.failHint}
-            </Text>
-          </View>
-        )
+      {isReadyQuiz && activeStep && phase === 'quiz' ? (
+        <View className="cc-footer-bar">
+          <Text className={feedbackText ? (feedbackOk ? 'cc-footer-ok' : 'cc-footer-err') : 'cc-footer-hint'}>
+            {feedbackText || activeStep.failHint}
+          </Text>
+        </View>
       ) : null}
     </View>
   );

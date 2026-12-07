@@ -220,14 +220,14 @@ export function deltaE2000(lab1: LabColor, lab2: LabColor): number {
   return Math.sqrt(termL * termL + termC * termC + termH * termH + RT * termC * termH);
 }
 
-// 原版规则：真实口红色域硬守卫，杜绝非口红色（蓝/绿/青/紫）
+// 真实口红色域硬守卫：适配裸杏/可可/冷梅紫/亮玫红等 10 大口红色系，严禁生成蓝/绿/青/纯灰
 function isRealisticLipstickLab(lab: LabColor, rgb: RgbColor): boolean {
   if (!rgb || !rgb.inGamut) return false;
-  if (rgb.r < rgb.g + 16 || rgb.r < rgb.b + 12) return false;
-  return lab.L >= 24 && lab.L <= 78 && lab.a >= 14 && lab.a <= 72 && lab.b >= -8 && lab.b <= 48;
+  if (rgb.r < rgb.g + 14 || rgb.r < rgb.b + 8) return false;
+  return lab.L >= 20 && lab.L <= 82 && lab.a >= 10 && lab.a <= 76 && lab.b >= -16 && lab.b <= 48;
 }
 
-// 性能规则（R-11）：惰性预计算 60 色库 Lab 坐标与 60×60 色差矩阵，不阻塞首屏 FMP
+// 性能规则（R-11）：惰性预计算 100 款唇色 Lab 坐标与 100×100 色差矩阵，不阻塞首屏 FMP
 let cachedShadeLabs: LabColor[] | null = null;
 let cachedDeMatrix: number[][] | null = null;
 
@@ -279,9 +279,9 @@ function synthesizeLipstickColorAtDeltaE(
     for (let iter = 0; iter < 10; iter += 1) {
       const mid = (lo + hi) / 2;
       const candLab: LabColor = {
-        L: clamp(baseLab.L + u.dL * mid, 24, 78),
-        a: clamp(baseLab.a + u.da * mid, 14, 72),
-        b: clamp(baseLab.b + u.db * mid, -8, 48),
+        L: clamp(baseLab.L + u.dL * mid, 20, 82),
+        a: clamp(baseLab.a + u.da * mid, 10, 76),
+        b: clamp(baseLab.b + u.db * mid, -16, 48),
       };
       const rgb = labToRgb(candLab);
       const realLab = rgbToLab(rgb);
@@ -319,7 +319,7 @@ function shuffleInPlace<T>(arr: T[], rng: () => number): T[] {
 }
 
 // =========================================================
-// 4. 纯口红双题型确定性生成器（支持全色系 & 6 大色系专场）
+// 4. 纯口红双题型确定性生成器（支持全色系 & 10 大色系专场）
 // =========================================================
 export interface QuestionScheduler {
   nextQuestion: (qNum: number) => GameQuestion;
@@ -461,7 +461,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       }
     }
 
-    // 独立同色系美妆名称池（不与 60 支主库重名，严禁拼接 target.name 泄露正解）
+    // 独立同色系美妆名称池（不与 100 款主库重名，严禁拼接 target.name 泄露正解）
     const synthNamePool: Record<string, string[]> = {
       tomato: ['炙烤柿红', '暖阳柿子', '糖渍红柚', '焦糖柿泥', '日落橘棕'],
       crimson: ['丝绒酒红', '猩红天鹅', '绯红玫瑰', '暗夜红茶', '宫廷朱红'],
@@ -469,6 +469,10 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       milktea: ['燕麦拿铁', '焦糖杏仁', '烘焙红茶', '肉桂暖棕', '浅焙奶咖'],
       berry: ['醉酒桑葚', '暮色黑莓', '微醺葡萄', '冷萃浆果', '暗紫梅红'],
       coral: ['蜜桃西柚', '日光珊瑚', '粉柚冰沙', '暖杏蜜桃', '落日珊瑚'],
+      nude: ['浅焙裸杏', '柔纱奶裸', '杏仁裸霜', '微光蜜裸', '暖雾裸粉'],
+      cocoa: ['焦焙黑巧', '丝绒深咖', '冷萃可可', '烘烤胡桃', '醇香摩卡'],
+      plum: ['冷霜梅紫', '雾感葡萄', '暮光黑提', '清冷紫梅', '深焙桑葚'],
+      fuchsia: ['明媚桃玫', '糖霜芭比', '清甜亮玫', '莓果洋红', '柔光牡丹'],
     };
     const fallbackSynthNames = ['暖调红棕', '柔雾玫粉', '焦糖茶棕', '浅焙杏粉', '丝绒酒棕'];
     const poolForFamily = synthNamePool[target.family] || fallbackSynthNames;
