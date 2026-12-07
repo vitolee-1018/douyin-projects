@@ -45,6 +45,23 @@ const PHOTO_H = 768;
 type PrivacyResult = { event: 'agree'; buttonId: string } | { event: 'disagree' };
 type PrivacyResolve = (result: PrivacyResult) => void;
 
+function computeInitialFrameBox(): { w: number; h: number } {
+  try {
+    const info = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
+    const winW = info?.windowWidth || 375;
+    const winH = info?.windowHeight || 812;
+    // 预留导航栏 + 顶栏 + 底栏控制区约 300px（小屏约 275px），保持精确 3:4
+    const chromeH = winH <= 660 ? 275 : 310;
+    const availW = Math.max(120, Math.floor(winW - 36));
+    const availH = Math.max(150, Math.floor(winH - chromeH));
+    const maxWByH = Math.floor((availH * 3) / 4);
+    const w = Math.max(120, Math.min(availW, maxWByH, 294));
+    return { w, h: Math.round((w * 4) / 3) };
+  } catch {
+    return { w: 225, h: 300 };
+  }
+}
+
 export function PhotoModeOverlay({
   visible,
   state,
@@ -54,9 +71,15 @@ export function PhotoModeOverlay({
   onClose,
 }: PhotoModeOverlayProps) {
   const artRef = useRef<ArtBundle>(createEmptyArtBundle());
+  const artSettledRef = useRef(false);
+  const artFailedRef = useRef(false);
+  const artWaitersRef = useRef<Array<() => void>>([]);
+  const lastTouchEndAtRef = useRef(0);
   const dragRef = useRef<{ type: 'cat' | 'dessert' | 'sticker'; index: number; moved: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [artLoading, setArtLoading] = useState(true);
   const [privacyVisible, setPrivacyVisible] = useState(false);
+  const [frameBox, setFrameBox] = useState<{ w: number; h: number }>(() => computeInitialFrameBox());
   const pendingPrivacyResolves = useRef<PrivacyResolve[]>([]);
 
   const {
@@ -65,7 +88,9 @@ export function PhotoModeOverlay({
     canvasRectRef,
     canvasReady,
     canvasEpoch,
+    canvasInitFailed,
     initCanvas,
+    refreshLayout,
     resetCanvas,
   } = useCanvas2D({
     canvasId: 'photo-canvas',
@@ -86,6 +111,9 @@ export function PhotoModeOverlay({
   const finishPrivacy = useCallback((result: PrivacyResult) => {
     const callbacks = pendingPrivacyResolves.current.splice(0);
     setPrivacyVisible(false);
+    if (result.event === 'disagree') {
+      showToastSafe('已取消相册授权，可随时重新点击保存');
+    }
     for (let i = 0; i < callbacks.length; i += 1) {
       callbacks[i](result);
     }
@@ -118,19 +146,61 @@ export function PhotoModeOverlay({
   useEffect(() => {
     if (!visible) {
       resetCanvas();
+      dragRef.current = null;
       return;
     }
-    const timer = setTimeout(() => {
-      initCanvas();
-    }, 60);
-    return () => clearTimeout(timer);
+    // 立即按屏幕尺寸同步计算 3:4 框并初始化画布，确保首帧秒出图；随后再用真实容器尺寸微调
+    setFrameBox(computeInitialFrameBox());
+    initCanvas();
+    const measureTimer = setTimeout(() => {
+      try {
+        const q = Taro.createSelectorQuery();
+        q.select('#photo-stage').boundingClientRect();
+        q.exec((res: any[]) => {
+          const rect = res?.[0];
+          if (rect && rect.width > 80 && rect.height > 80) {
+            const availW = Math.max(120, Math.floor(rect.width - 24));
+            const availH = Math.max(150, Math.floor(rect.height - 8));
+            const maxWByH = Math.floor((availH * 3) / 4);
+            const w = Math.max(120, Math.min(availW, maxWByH, 294));
+            const h = Math.round((w * 4) / 3);
+            setFrameBox((prev) => (Math.abs(prev.w - w) > 2 || Math.abs(prev.h - h) > 2 ? { w, h } : prev));
+          }
+        });
+      } catch {
+        // 忽略异常，保留同步计算尺寸
+      }
+    }, 80);
+    return () => clearTimeout(measureTimer);
   }, [visible, initCanvas, resetCanvas]);
 
   useEffect(() => {
     if (!visible || !canvasReady) return;
-    loadArtBundleForCanvas(canvasRef.current, artRef.current, () => {
-      drawNow();
-    });
+    const t = setTimeout(() => {
+      refreshLayout(() => drawNow());
+    }, 40);
+    return () => clearTimeout(t);
+  }, [visible, canvasReady, frameBox.w, frameBox.h, refreshLayout, drawNow]);
+
+  useEffect(() => {
+    if (!visible || !canvasReady) return;
+    artSettledRef.current = false;
+    setArtLoading(true);
+    loadArtBundleForCanvas(
+      canvasRef.current,
+      artRef.current,
+      () => {
+        drawNow();
+      },
+      (summary) => {
+        artSettledRef.current = true;
+        artFailedRef.current = !summary.allLoaded;
+        setArtLoading(false);
+        drawNow();
+        const waiters = artWaitersRef.current.splice(0);
+        for (let i = 0; i < waiters.length; i += 1) waiters[i]();
+      },
+    );
     drawNow();
   }, [visible, canvasReady, canvasEpoch, renderVersion, drawNow, canvasRef]);
 
@@ -173,7 +243,8 @@ export function PhotoModeOverlay({
       }
       for (let i = state.photo.cats.length - 1; i >= 0; i -= 1) {
         const c = state.photo.cats[i];
-        if (Math.hypot(c.x - pos.nx, c.y - pos.ny) < 0.13) {
+        // drawCat 图像绘制区间为 y-0.62*sz ~ y+0.38*sz，视觉中心略高于锚点 y
+        if (Math.hypot(c.x - pos.nx, c.y - 0.04 - pos.ny) < 0.14) {
           dragRef.current = { type: 'cat', index: i, moved: false };
           return;
         }
@@ -207,6 +278,7 @@ export function PhotoModeOverlay({
   );
 
   const handleTouchEnd = useCallback(() => {
+    lastTouchEndAtRef.current = Date.now();
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag || drag.moved) return;
@@ -220,6 +292,33 @@ export function PhotoModeOverlay({
       });
     }
   }, [onUpdatePhoto]);
+
+  const handleTouchCancel = useCallback(() => {
+    dragRef.current = null;
+  }, []);
+
+  // 兼容网页端预览点击猫咪切换姿态（350ms 防抖避免与触摸重复）
+  const handleCanvasClick = useCallback(
+    (e: any) => {
+      if (Date.now() - lastTouchEndAtRef.current < 350) return;
+      const pos = toFrameNorm(e);
+      if (!pos) return;
+      for (let i = state.photo.cats.length - 1; i >= 0; i -= 1) {
+        const c = state.photo.cats[i];
+        if (Math.hypot(c.x - pos.nx, c.y - 0.04 - pos.ny) < 0.14) {
+          onUpdatePhoto((s) => {
+            const target = s.photo.cats[i];
+            if (target) {
+              target.pose = (target.pose + 1) % CAT_POSES.length;
+              showToastSafe(`切换姿态：${CAT_POSES[target.pose]}`);
+            }
+          });
+          return;
+        }
+      }
+    },
+    [onUpdatePhoto, state.photo.cats, toFrameNorm],
+  );
 
   const handleAutoArrange = useCallback(() => {
     onUpdatePhoto((s) => {
@@ -255,15 +354,33 @@ export function PhotoModeOverlay({
 
   const handleSaveAlbum = useCallback(async () => {
     if (saving) return;
+    if (!canvasReady || !canvasRef.current) {
+      showToastSafe('画布尚未就绪，请稍后重试');
+      return;
+    }
     setSaving(true);
     try {
+      // 若 CDN 水彩原画仍在加载，最多等待 2.5s 待图集就绪后再导出，避免缺图
+      if (!artSettledRef.current) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 2500);
+          artWaitersRef.current.push(() => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
       drawNow();
       const res = await savePolaroidCanvasToAlbum(canvasRef.current);
-      showToastSafe(res.message, res.ok ? 'success' : 'none');
+      if (res.ok && artFailedRef.current) {
+        showToastSafe('已保存拍立得（部分网络图已用绘本插画补全）', 'success');
+      } else {
+        showToastSafe(res.message, res.ok ? 'success' : 'none');
+      }
     } finally {
       setSaving(false);
     }
-  }, [canvasRef, drawNow, saving]);
+  }, [canvasReady, canvasRef, drawNow, saving]);
 
   if (!visible) return null;
 
@@ -304,20 +421,41 @@ export function PhotoModeOverlay({
         </View>
       </View>
 
-      <View className="flex flex-1 items-center justify-center px-4 py-1">
-        <View className="h-96 w-72 overflow-hidden rounded-2xl border-2 border-[#E5D3BC] bg-[#FFFBF4] shadow-lg">
+      <View id="photo-stage" className="flex flex-1 min-h-0 items-center justify-center px-3 py-1">
+        <View
+          className="relative overflow-hidden rounded-2xl border-2 border-[#E5D3BC] bg-[#FFFBF4] shadow-lg"
+          style={{ width: `${frameBox.w}px`, height: `${frameBox.h}px` }}
+        >
           <Canvas
             id="photo-canvas"
             type="2d"
             className="h-full w-full"
+            onClick={handleCanvasClick}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchCancel}
           />
+          {canvasInitFailed ? (
+            <View className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#FFFBF4]/95 px-4">
+              <Text className="text-xs font-bold text-[#5B3E31]">拍立得画布加载失败</Text>
+              <Button
+                size="sm"
+                className="rounded-xl bg-[#E89B4C] px-3 text-xs font-bold text-white"
+                onClick={() => initCanvas(0)}
+              >
+                点击重试
+              </Button>
+            </View>
+          ) : !canvasReady || artLoading ? (
+            <View className="pointer-events-none absolute right-2 bottom-2 rounded-full bg-[#5B3E31]/70 px-2 py-0.5">
+              <Text className="text-xs text-[#FFFBF4]">画布准备中...</Text>
+            </View>
+          ) : null}
         </View>
       </View>
 
-      <View className="flex flex-col gap-2 border-t border-[#E5D3BC] bg-[#FFFBF4] px-3 pt-2.5 pb-5">
+      <View className="flex shrink-0 flex-col gap-1.5 border-t border-[#E5D3BC] bg-[#FFFBF4] px-3 pt-2 pb-4">
         <Text className="text-center text-xs text-[#9C7A65]">
           拖动猫猫/甜品/贴纸摆位，轻点猫咪切换姿态
         </Text>
@@ -384,11 +522,11 @@ export function PhotoModeOverlay({
           </View>
         </ScrollView>
 
-        {/* 甜品陈列 */}
+        {/* 甜品陈列（展示全部已解锁甜品，同时最多摆放 8 款） */}
         {unlockedDesserts.length > 0 ? (
           <ScrollView scrollX className="whitespace-nowrap">
             <View className="flex flex-row gap-2">
-              {unlockedDesserts.slice(-8).map((did) => {
+              {unlockedDesserts.map((did) => {
                 const def = ITEMS[did];
                 const placed = state.photo.desserts.some((d) => d.id === did);
                 return (
@@ -408,8 +546,10 @@ export function PhotoModeOverlay({
                           s.photo.desserts.push({
                             id: did,
                             x: 0.25 + (s.photo.desserts.length % 4) * 0.16,
-                            y: 0.58 + Math.floor(s.photo.desserts.length / 4) * 0.12,
+                            y: 0.56 + Math.floor(s.photo.desserts.length / 4) * 0.12,
                           });
+                        } else {
+                          showToastSafe('最多同时摆 8 款甜品，先点取消一款再换哦~');
                         }
                       })
                     }

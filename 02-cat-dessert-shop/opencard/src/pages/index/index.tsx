@@ -52,6 +52,7 @@ export default function IndexPage() {
   const miniAppPreloadAttemptedRef = useRef(false);
   const readyFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigatingAtRef = useRef(0);
 
   const [cardData, setCardData] = useState<CardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -309,7 +310,7 @@ export default function IndexPage() {
       setSelectedSlot(idx);
       setJustMergedSlot(null);
       setFeedbackTone('warn');
-      setFeedbackTip(`「${first.name}」和「${target.name}」不同哦，点两枚「${activeStep.targetPairName}」试试`);
+      setFeedbackTip(`不同甜品哦，点两枚「${activeStep.targetPairName}」合成`);
     },
     [cardData, mergingLock, persistHandoff, phase, selectedSlot, slots, stepIdx],
   );
@@ -324,6 +325,9 @@ export default function IndexPage() {
   }, [applyCardPayload, cardData]);
 
   const handleEnterShop = useCallback(() => {
+    const now = Date.now();
+    if (now - navigatingAtRef.current < 1000) return;
+    navigatingAtRef.current = now;
     const taro = taroRef.current;
     if (!taro || !cardData) return;
     const init = cardData.views.initial;
@@ -420,9 +424,15 @@ export default function IndexPage() {
                 {phase === 'result' ? '招牌已出炉' : `二合试玩 ${stepIdx + 1}/2`}
               </Text>
             </View>
-            <View className="cat-theme-pill">
-              <Text className="cat-theme-pill-text">{initialView.theme}</Text>
-            </View>
+            {phase === 'result' ? (
+              <View className="cat-replay-link" onClick={handleReplay}>
+                <Text className="cat-replay-link-text">再试一次</Text>
+              </View>
+            ) : (
+              <View className="cat-theme-pill">
+                <Text className="cat-theme-pill-text">{initialView.theme}</Text>
+              </View>
+            )}
           </View>
         </View>
       ) : null}
@@ -467,15 +477,14 @@ export default function IndexPage() {
               <View className="tray-row">{bottomRow.map(renderSlotCard)}</View>
             </View>
 
-            <View className={feedbackTone === 'warn' ? 'cat-tip-bar is-warn' : 'cat-tip-bar'}>
-              <Text className="cat-tip-text">{feedbackTip || activeStep.hintText}</Text>
-            </View>
+            {feedbackTip ? (
+              <View className={feedbackTone === 'warn' ? 'cat-tip-bar is-warn' : 'cat-tip-bar'}>
+                <Text className="cat-tip-text">{feedbackTip}</Text>
+              </View>
+            ) : null}
           </View>
         ) : (
           <View className="cat-result-stage">
-            <View className="result-kicker">
-              <Text className="result-kicker-text">★ 今日招牌热乎出炉 ★</Text>
-            </View>
             <View className="result-hero-row">
               <View className="result-dessert-halo">
                 {resultView.finalItemImageUrl ? (
@@ -504,9 +513,7 @@ export default function IndexPage() {
             </View>
 
             <Text className="result-headline">{resultView.resultHeadline}</Text>
-            <Text className="result-quote">
-              {initialView.featuredCatName}店长打满分！迎新好礼已存入你的甜品屋
-            </Text>
+            <Text className="result-quote">迎新礼已就绪，领礼进店开烤~</Text>
 
             <View className="result-reward-row">
               <View className="reward-chip">
@@ -526,11 +533,8 @@ export default function IndexPage() {
       {ready && resultView && phase === 'result' ? (
         <View className="widget-footer cat-result-footer">
           <View className="cat-footer-actions">
-            <View className="cat-secondary-btn" onClick={handleReplay}>
-              <Text className="cat-secondary-btn-text">{resultView.retryLabel}</Text>
-            </View>
             <View className="cat-primary-btn" onClick={handleEnterShop}>
-              <Text className="cat-primary-btn-text">{resultView.ctaLabel}</Text>
+              <Text className="cat-primary-btn-text">领迎新礼进店</Text>
             </View>
           </View>
         </View>

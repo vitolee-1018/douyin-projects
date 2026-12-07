@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, Image, Text, View } from '@tarojs/components';
-import { useDidHide, useDidShow, useLoad, useShareAppMessage } from '@tarojs/taro';
+import Taro, { useDidHide, useDidShow, useLoad, useShareAppMessage } from '@tarojs/taro';
 import { Button } from '@open-dy/vibecoding-sdk-taro/ui/button';
 import {
   Award,
@@ -129,7 +129,9 @@ export default function IndexPage() {
 
   const [rankTab, setRankTab] = useState<1 | 2>(1);
   const [rankLoading, setRankLoading] = useState(false);
+  const [rankError, setRankError] = useState('');
   const [rankData, setRankData] = useState<RankListResponse | null>(null);
+  const [highlightControl, setHighlightControl] = useState<null | 'supply' | 'fridge'>(null);
 
   const [shopBark, setShopBark] = useState('轻点两枚相同面团或拖动合并，开启治愈甜品屋~');
   const [selectedIdx, setSelectedIdx] = useState(-1);
@@ -145,7 +147,9 @@ export default function IndexPage() {
   const boardDirtyRef = useRef(true);
   const startTimeRef = useRef(initialNow);
   const barkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tickIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rankReqIdRef = useRef(0);
 
   const boardMetricsRef = useRef<BoardLayoutMetrics | null>(null);
   const paintFrameNowRef = useRef<(forceShop?: boolean, forceBoard?: boolean) => void>(() => {});
@@ -160,6 +164,7 @@ export default function IndexPage() {
     highlightGenId: null,
     hintPair: null,
     cellAnims: {},
+    shakeAnims: {},
     particles: [],
     drag: null,
   });
@@ -208,6 +213,22 @@ export default function IndexPage() {
   const triggerCellPop = useCallback((idx: number, dur = 260) => {
     uiRef.current.cellAnims[idx] = { until: Date.now() + dur, dur };
     boardDirtyRef.current = true;
+  }, []);
+
+  const triggerCellShake = useCallback((idx: number, dur = 320) => {
+    if (idx < 0) return;
+    if (!uiRef.current.shakeAnims) uiRef.current.shakeAnims = {};
+    uiRef.current.shakeAnims[idx] = { until: Date.now() + dur, dur };
+    boardDirtyRef.current = true;
+    paintFrameNowRef.current(false, true);
+  }, []);
+
+  const pulseControl = useCallback((target: 'supply' | 'fridge') => {
+    setHighlightControl(target);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) setHighlightControl(null);
+    }, 2600);
   }, []);
 
   const spawnParticles = useCallback((idx: number, color = '#FFD55C', count = 8) => {
@@ -364,6 +385,14 @@ export default function IndexPage() {
           }
         }
       }
+      if (!hasMotion && ui.shakeAnims) {
+        for (const k of Object.keys(ui.shakeAnims)) {
+          if (ui.shakeAnims[Number(k)]?.until > now) {
+            hasMotion = true;
+            break;
+          }
+        }
+      }
       if (!hasMotion) {
         for (let i = 0; i < s.board.length; i += 1) {
           if (s.board[i]?.bubbleUntil) {
@@ -475,6 +504,7 @@ export default function IndexPage() {
       loopActiveRef.current = false;
       stopBusinessTimer();
       if (barkTimerRef.current) clearTimeout(barkTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
       frameScheduler.suspend();
       audioPlayer.destroy();
       setKeepScreenOnSafe(false);
@@ -545,6 +575,15 @@ export default function IndexPage() {
       const res = tapGenerator(s, idx, Date.now());
       if (!res.ok) {
         audioRef.current.play('error');
+        triggerHaptic('light');
+        triggerCellShake(idx, 300);
+        if (res.reason === 'no_energy') {
+          pulseControl('supply');
+          flashShopBark('体力不足啦！点上方「补给」或摸摸小猫回体~');
+        } else if (res.reason === 'board_full') {
+          pulseControl('fridge');
+          flashShopBark('棋盘摆满啦！可存进下方「冰箱」或出售腾出空位~');
+        }
         showToastSafe(res.message || '暂时无法出料');
         return;
       }
@@ -560,7 +599,7 @@ export default function IndexPage() {
       persistNow();
       forceUiRefresh();
     },
-    [flashShopBark, forceUiRefresh, persistNow, spawnParticles, triggerCellPop],
+    [flashShopBark, forceUiRefresh, persistNow, pulseControl, spawnParticles, triggerCellPop, triggerCellShake],
   );
 
   const executeMoveOrMerge = useCallback(
@@ -569,6 +608,19 @@ export default function IndexPage() {
       const res = moveOrMerge(s, fromIdx, toIdx, Date.now());
       if (!res.ok) {
         audioRef.current.play('error');
+        triggerHaptic('light');
+        triggerCellShake(toIdx, 320);
+        if (fromIdx !== toIdx) triggerCellShake(fromIdx, 240);
+        const dst = s.board[toIdx];
+        if (dst && dst.lock > 0) {
+          showToastSafe(dst.lock === 2 ? '爱心锁链格：需在旁边合成 2 次或翻新解锁' : '蛛网未破：在它旁边合成 1 次即可扫开');
+        } else if (dst && dst.bubbleUntil) {
+          showToastSafe('幸运泡泡格不可放入，点击泡泡可用金币戳破');
+        } else if (dst && s.board[fromIdx] && dst.id === s.board[fromIdx]!.id && !ITEMS[dst.id]?.next) {
+          showToastSafe('该甜品已达最高阶，可交付订单或存入冰箱');
+        } else {
+          showToastSafe('不同甜品无法合成哦，找两枚相同的合并吧');
+        }
         return;
       }
       if (res.action === 'merge') {
@@ -605,7 +657,7 @@ export default function IndexPage() {
       persistNow();
       forceUiRefresh();
     },
-    [flashShopBark, forceUiRefresh, persistNow, selectCell, spawnParticles, triggerCellPop],
+    [flashShopBark, forceUiRefresh, persistNow, selectCell, spawnParticles, triggerCellPop, triggerCellShake],
   );
 
   // 棋盘触摸事件（同时完美支持拖拽合并 & 双次点击合并）
@@ -674,6 +726,8 @@ export default function IndexPage() {
 
       if (cell.lock > 0) {
         audioRef.current.play('error');
+        triggerHaptic('light');
+        triggerCellShake(cellIdx, 320);
         showToastSafe(cell.lock === 2 ? '锁链礼盒：相邻合成 2 次或翻新解锁' : '薄尘蛛网：在它旁边合成 1 次即可扫开');
         return;
       }
@@ -717,7 +771,7 @@ export default function IndexPage() {
 
       selectCell(cellIdx);
     },
-    [executeMoveOrMerge, forceUiRefresh, handleGeneratorTap, persistNow, selectCell],
+    [executeMoveOrMerge, forceUiRefresh, handleGeneratorTap, persistNow, selectCell, triggerCellShake],
   );
 
   const handleBoardTouchEnd = useCallback(
@@ -813,17 +867,37 @@ export default function IndexPage() {
     setSelectedIdx(-1);
     setGuideChainText(`${def.name} 路线：${names.join(' → ')}`);
     boardDirtyRef.current = true;
+    paintFrameNowRef.current(false, true);
   }, []);
 
   const openLeaderboard = useCallback(async (tab: 1 | 2) => {
+    const reqId = ++rankReqIdRef.current;
     setRankTab(tab);
     setModal('rank');
+    setRankError('');
     setRankLoading(true);
-    const data = await fetchRankBoard(tab);
-    if (mountedRef.current) {
-      setRankData(data);
-      setRankLoading(false);
+    try {
+      const data = await fetchRankBoard(tab);
+      if (!mountedRef.current || reqId !== rankReqIdRef.current) return;
+      if (!data) {
+        setRankError('网络开小差，暂时无法拉取榜单');
+      } else {
+        setRankData(data);
+      }
+    } catch {
+      if (!mountedRef.current || reqId !== rankReqIdRef.current) return;
+      setRankError('网络异常，请点击重新加载');
+    } finally {
+      if (mountedRef.current && reqId === rankReqIdRef.current) {
+        setRankLoading(false);
+      }
     }
+  }, []);
+
+  const closeModal = useCallback(() => {
+    rankReqIdRef.current += 1;
+    setRankLoading(false);
+    setModal(null);
   }, []);
 
   const performSell = useCallback(
@@ -859,6 +933,27 @@ export default function IndexPage() {
   const selectedDef = selectedCell ? ITEMS[selectedCell.id] : null;
   const hasUndo = Boolean(s.lastUndo && nowMs <= s.lastUndo.expiresAt);
   const showItemStrip = Boolean(selectedCell || guideChainText || hasUndo);
+  const hasVisitBanner = Boolean(visitData);
+  const hasVipBanner = Boolean(s.vipOrder && s.vipOrder.expiresAt > nowMs);
+
+  const isCompactScreen = (() => {
+    try {
+      const info = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
+      return Boolean(info && info.windowHeight > 0 && info.windowHeight <= 660);
+    } catch {
+      return false;
+    }
+  })();
+
+  // 布局高度受横幅影响时，同步重测两个 Canvas 的 rect 与缓冲尺寸，杜绝触摸错位
+  useEffect(() => {
+    if (!boardCanvas.canvasReady) return;
+    const timer = setTimeout(() => {
+      shopCanvas.refreshLayout(() => paintFrameNowRef.current(true, false));
+      boardCanvas.refreshLayout(() => paintFrameNowRef.current(false, true));
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [hasVisitBanner, hasVipBanner, photoOpen, boardCanvas, shopCanvas]);
 
   return (
     <View className="flex h-screen w-full flex-col overflow-hidden bg-[#FDF6EC] text-[#5B3E31]">
@@ -939,7 +1034,13 @@ export default function IndexPage() {
       </View>
 
       {/* 上半屏：法式甜品店实景橱窗 Canvas */}
-      <View className="relative mx-3 mb-1.5 h-32 shrink-0 overflow-hidden rounded-2xl border-2 border-[#E5D3BC] bg-[#F5E6D3]">
+      <View
+        className={
+          isCompactScreen
+            ? 'relative mx-3 mb-1 h-20 shrink-0 overflow-hidden rounded-2xl border-2 border-[#E5D3BC] bg-[#F5E6D3]'
+            : 'relative mx-3 mb-1.5 h-32 shrink-0 overflow-hidden rounded-2xl border-2 border-[#E5D3BC] bg-[#F5E6D3]'
+        }
+      >
         <Canvas
           id="shop-canvas"
           type="2d"
@@ -947,6 +1048,22 @@ export default function IndexPage() {
           style={{ pointerEvents: modal || photoOpen ? 'none' : 'auto' }}
           onClick={handleShopTap}
         />
+
+        {shopCanvas.canvasInitFailed ? (
+          <View className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#F5E6D3]/95">
+            <Text className="text-xs font-semibold text-[#7E5E4B]">橱窗画布加载异常</Text>
+            <View
+              className="rounded-full bg-[#E89B4C] px-3 py-0.5"
+              onClick={() => shopCanvas.initCanvas(0)}
+            >
+              <Text className="text-xs font-bold text-white">点击重试</Text>
+            </View>
+          </View>
+        ) : !shopCanvas.canvasReady ? (
+          <View className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#F5E6D3]/75">
+            <Text className="text-xs text-[#9C7A65]">甜品橱窗布景中...</Text>
+          </View>
+        ) : null}
 
         {/* 缺体力时浮现猫猫下午茶 */}
         {teaReady ? (
@@ -993,8 +1110,15 @@ export default function IndexPage() {
 
         <View className="flex flex-row items-center gap-1.5">
           <View
-            className="relative flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2.5 py-1"
-            onClick={() => setModal('supply')}
+            className={
+              highlightControl === 'supply'
+                ? 'relative flex flex-row items-center gap-1 rounded-full border-2 border-[#F07C8C] bg-[#FFEDF1] px-2.5 py-1 shadow-sm'
+                : 'relative flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2.5 py-1'
+            }
+            onClick={() => {
+              setHighlightControl(null);
+              setModal('supply');
+            }}
           >
             <Clock size={12} color="#5B3E31" />
             <Text className="text-xs font-bold text-[#5B3E31]">补给</Text>
@@ -1168,12 +1292,36 @@ export default function IndexPage() {
           onTouchCancel={() => {
             uiRef.current.drag = null;
             boardDirtyRef.current = true;
+            paintFrameNowRef.current(false, true);
           }}
         />
+        {boardCanvas.canvasInitFailed ? (
+          <View className="absolute inset-3 flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#E5D3BC] bg-[#FDF6EC]/95">
+            <Text className="text-sm font-bold text-[#5B3E31]">棋盘画布加载失败</Text>
+            <Text className="text-xs text-[#9C7A65]">点击下方按钮即可重新初始化棋盘</Text>
+            <Button
+              size="sm"
+              className="rounded-xl bg-[#E89B4C] px-4 text-xs font-bold text-white"
+              onClick={() => boardCanvas.initCanvas(0)}
+            >
+              重新加载棋盘
+            </Button>
+          </View>
+        ) : !boardCanvas.canvasReady ? (
+          <View className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-2xl bg-[#FDF6EC]/80">
+            <Text className="text-xs font-semibold text-[#9C7A65]">正在摆放奶油烘焙棋盘...</Text>
+          </View>
+        ) : null}
       </View>
 
-      {/* 底部栏：默认 5 大经营入口 / 选中物品与合成路线操作条 */}
-      <View className="shrink-0 border-t border-[#E5D3BC] bg-[#FFFBF4] px-3 pt-1.5 pb-4">
+      {/* 底部栏：固定高度防棋盘跳动（5 大经营入口 / 选中物品与合成路线操作条） */}
+      <View
+        className={
+          isCompactScreen
+            ? 'flex h-16 shrink-0 flex-col justify-center border-t border-[#E5D3BC] bg-[#FFFBF4] px-3 py-1'
+            : 'flex h-20 shrink-0 flex-col justify-center border-t border-[#E5D3BC] bg-[#FFFBF4] px-3 pt-1.5 pb-4'
+        }
+      >
         {showItemStrip ? (
           <View className="flex flex-row items-center justify-between gap-2 py-1">
             <View className="flex flex-1 flex-col min-w-0">
@@ -1328,7 +1476,17 @@ export default function IndexPage() {
           </View>
         ) : (
           <View className="grid grid-cols-5 gap-1">
-            <View className="flex flex-col items-center py-0.5" onClick={() => setModal('fridge')}>
+            <View
+              className={
+                highlightControl === 'fridge'
+                  ? 'flex flex-col items-center rounded-xl border border-[#E89B4C] bg-[#FFF3DE] py-0.5'
+                  : 'flex flex-col items-center py-0.5'
+              }
+              onClick={() => {
+                setHighlightControl(null);
+                setModal('fridge');
+              }}
+            >
               <View className="flex h-6 w-6 items-center justify-center">
                 <Package size={18} color="#5B3E31" strokeWidth={2} />
               </View>
@@ -1388,9 +1546,11 @@ export default function IndexPage() {
         confirmSellIdx={confirmSellIdx}
         rankTab={rankTab}
         rankLoading={rankLoading}
+        rankError={rankError}
         rankData={rankData}
         tutStep={tutStep}
-        onClose={() => setModal(null)}
+        onClose={closeModal}
+        onRetryRank={() => void openLeaderboard(rankTab)}
         onRenovate={(areaIdx) => {
           const r = renovateArea(s, areaIdx, Date.now());
           if (!r.ok) {
@@ -1524,13 +1684,16 @@ export default function IndexPage() {
         }}
         onSaveShopName={(raw) => {
           const clean = raw.trim().slice(0, 12);
-          if (clean) {
-            s.shopName = clean;
-            persistNow();
-            showToastSafe(`店名已更新为「${clean}」`, 'success');
-            forceUiRefresh();
+          if (!clean) {
+            audioRef.current.play('error');
+            showToastSafe('店名不能为空哦~');
+            return;
           }
-          setModal(null);
+          s.shopName = clean;
+          persistNow();
+          showToastSafe(`店名已更新为「${clean}」`, 'success');
+          forceUiRefresh();
+          closeModal();
         }}
         onOpenPhoto={() => setPhotoOpen(true)}
         onReplayTutorial={() => {

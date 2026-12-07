@@ -193,6 +193,66 @@ export function useCanvas2D(options: Canvas2DOptions) {
     [canvasId, clearRetryTimer, fixedResolution, logicalHeight, logicalWidth, pixelRatio, retryDelayMs, retryLimit],
   );
 
+  // 布局变化（如 VIP 横幅/串门横幅显隐、窗口缩放）时无闪烁重测 rect 与画布缓冲尺寸
+  const refreshLayout = useCallback(
+    (onUpdated?: () => void) => {
+      if (!mountedRef.current || hiddenRef.current) return;
+      const canvas = canvasRef.current;
+      const ctx = ctxRef.current;
+      if (!canvas || !ctx) return;
+
+      const query = Taro.createSelectorQuery();
+      query.select(`#${canvasId}`).boundingClientRect();
+      query.exec((res: any[]) => {
+        if (!mountedRef.current || hiddenRef.current) return;
+        const rect = res?.[0];
+        if (!rect || !rect.width || !rect.height) return;
+
+        const displayWidth = Math.max(1, Math.round(rect.width));
+        const displayHeight = Math.max(1, Math.round(rect.height));
+
+        if (!fixedResolution) {
+          let detectedDpr = 2;
+          try {
+            const sysInfo = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
+            detectedDpr = Number(sysInfo?.pixelRatio) || 2;
+          } catch {
+            detectedDpr = 2;
+          }
+          const dpr = pixelRatio ?? Math.min(2, Math.max(1, detectedDpr));
+          const targetWidth = Math.round(displayWidth * dpr);
+          const targetHeight = Math.round(displayHeight * dpr);
+
+          let resized = false;
+          if (canvas.width !== targetWidth) {
+            canvas.width = targetWidth;
+            resized = true;
+          }
+          if (canvas.height !== targetHeight) {
+            canvas.height = targetHeight;
+            resized = true;
+          }
+          if (resized) {
+            if (typeof ctx.setTransform === 'function') {
+              ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            } else if (typeof ctx.scale === 'function') {
+              ctx.scale(dpr, dpr);
+            }
+          }
+        }
+
+        canvasRectRef.current = {
+          left: rect.left || 0,
+          top: rect.top || 0,
+          width: displayWidth,
+          height: displayHeight,
+        };
+        if (onUpdated) onUpdated();
+      });
+    },
+    [canvasId, fixedResolution, pixelRatio],
+  );
+
   useReady(() => {
     if (autoInit) {
       initCanvas();
@@ -217,10 +277,11 @@ export function useCanvas2D(options: Canvas2DOptions) {
       canvasEpoch,
       canvasInitFailed,
       initCanvas,
+      refreshLayout,
       resetCanvas,
       setHidden,
     }),
-    [canvasEpoch, canvasInitFailed, canvasReady, initCanvas, resetCanvas, setHidden],
+    [canvasEpoch, canvasInitFailed, canvasReady, initCanvas, refreshLayout, resetCanvas, setHidden],
   );
 }
 

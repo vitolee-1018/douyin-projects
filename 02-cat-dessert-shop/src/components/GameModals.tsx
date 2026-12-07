@@ -67,9 +67,11 @@ export interface GameModalsProps {
   confirmSellIdx: number;
   rankTab: 1 | 2;
   rankLoading: boolean;
+  rankError?: string;
   rankData: RankListResponse | null;
   tutStep: number;
   onClose: () => void;
+  onRetryRank?: () => void;
   onRenovate: (areaIdx: number) => void;
   onPetCat: (catId: number) => void;
   onClaimDex: (itemId: string) => void;
@@ -128,6 +130,7 @@ export function GameModals(props: GameModalsProps) {
     confirmSellIdx,
     rankTab,
     rankLoading,
+    rankError,
     rankData,
     tutStep,
     onClose,
@@ -733,15 +736,26 @@ export function GameModals(props: GameModalsProps) {
             <View className="py-6 text-center">
               <Text className="text-xs text-[#9C7A65]">正在拉取猫咖店长榜单...</Text>
             </View>
+          ) : rankError ? (
+            <View className="flex flex-col items-center gap-2.5 py-6">
+              <Text className="text-xs text-[#8B3345]">{rankError}</Text>
+              <Button
+                size="sm"
+                className="rounded-xl bg-[#E89B4C] px-4 text-xs font-bold text-white"
+                onClick={() => props.onRetryRank?.()}
+              >
+                重新加载
+              </Button>
+            </View>
           ) : !rankData || rankData.list.length === 0 ? (
             <View className="py-6 text-center">
               <Text className="text-xs text-[#9C7A65]">暂无榜单记录，完成订单或今日品鉴即可上榜</Text>
             </View>
           ) : (
             <View className="flex flex-col gap-2">
-              {rankData.list.map((row) => (
+              {rankData.list.map((row, rIdx) => (
                 <View
-                  key={`${row.rank}-${row.shopName}`}
+                  key={`${rankTab}-${row.rank}-${rIdx}`}
                   className={
                     row.isSelf
                       ? 'flex flex-row items-center justify-between rounded-xl border-2 border-[#E89B4C] bg-[#FFF7E6] px-3 py-2'
@@ -797,13 +811,16 @@ export function GameModals(props: GameModalsProps) {
 
     if (modal === 'rename') {
       return (
-        <View className="flex flex-col gap-4 pb-4">
+        <View className="flex flex-col gap-4 pb-2">
           <Input
             value={nameDraft}
             maxlength={12}
+            confirmType="done"
+            adjustPosition
             placeholder="输入你的法式甜品屋名字（限12字）"
             className="rounded-xl border border-[#D5BC9D] bg-[#FFFBF4] px-3 py-2 text-sm text-[#5B3E31]"
             onInput={(e: any) => setNameDraft(String(e?.detail?.value ?? ''))}
+            onConfirm={() => props.onSaveShopName(nameDraft)}
           />
           <View className="flex flex-row gap-3">
             <Button variant="outline" className="flex-1 rounded-xl border-[#D5BC9D]" onClick={onClose}>
@@ -823,8 +840,30 @@ export function GameModals(props: GameModalsProps) {
     return null;
   };
 
+  if (modal === 'rename') {
+    return (
+      <View className="fixed inset-0 z-[60] flex flex-col justify-center bg-black/50 px-5 pb-20" onClick={onClose}>
+        <View
+          className="flex flex-col rounded-2xl border-2 border-[#E5D3BC] bg-[#FDF6EC] px-4 pt-4 pb-5 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <View className="mb-3 flex flex-row items-center justify-between">
+            <Text className="text-base font-bold text-[#5B3E31]">{title}</Text>
+            <View
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3E6D3]"
+              onClick={onClose}
+            >
+              <X size={16} color="#5B3E31" strokeWidth={2.2} />
+            </View>
+          </View>
+          {renderBody()}
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <View className="fixed inset-0 z-40 flex flex-col justify-end bg-black/45" onClick={onClose}>
+    <View className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/45" onClick={onClose}>
       <View
         className="flex max-h-4/5 flex-col rounded-t-3xl border-t-2 border-[#E5D3BC] bg-[#FDF6EC] px-4 pt-4 pb-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}

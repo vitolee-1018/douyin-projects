@@ -49,6 +49,7 @@ export interface BoardUiOverlayState {
   highlightGenId: string | null;
   hintPair: [number, number] | null;
   cellAnims: Record<number, { until: number; dur: number }>;
+  shakeAnims?: Record<number, { until: number; dur: number }>;
   particles: BoardParticle[];
   drag: {
     fromIdx: number;
@@ -101,6 +102,11 @@ export function createEmptyArtBundle(): ArtBundle {
   };
 }
 
+export interface ArtLoadSummary {
+  allLoaded: boolean;
+  failedKeys: ArtAssetKey[];
+}
+
 /**
  * 为指定 Canvas V2 节点异步加载平台 CDN 水彩原画图集。
  * 抖音小程序 Canvas V2 要求使用 canvas.createImage() 创建同上下文图像对象。
@@ -109,13 +115,31 @@ export function loadArtBundleForCanvas(
   canvas: any,
   bundle: ArtBundle,
   onUpdate: (key: ArtAssetKey) => void,
+  onSettled?: (summary: ArtLoadSummary) => void,
 ): void {
-  if (!canvas) return;
+  if (!canvas) {
+    onSettled?.({ allLoaded: false, failedKeys: Object.keys(LANDING_ART_URLS) as ArtAssetKey[] });
+    return;
+  }
   const keys = Object.keys(LANDING_ART_URLS) as ArtAssetKey[];
-  for (let i = 0; i < keys.length; i += 1) {
-    const key = keys[i];
+  const pendingKeys = keys.filter((k) => Boolean(LANDING_ART_URLS[k]) && !bundle[k]);
+  if (pendingKeys.length === 0) {
+    onSettled?.({ allLoaded: true, failedKeys: [] });
+    return;
+  }
+
+  let remaining = pendingKeys.length;
+  const failedKeys: ArtAssetKey[] = [];
+  const markDone = () => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      onSettled?.({ allLoaded: failedKeys.length === 0, failedKeys: failedKeys.slice() });
+    }
+  };
+
+  for (let i = 0; i < pendingKeys.length; i += 1) {
+    const key = pendingKeys[i];
     const url = LANDING_ART_URLS[key];
-    if (!url || bundle[key]) continue;
 
     let img: any = null;
     try {
@@ -127,14 +151,21 @@ export function loadArtBundleForCanvas(
     } catch {
       img = null;
     }
-    if (!img) continue;
+    if (!img) {
+      failedKeys.push(key);
+      markDone();
+      continue;
+    }
 
     img.onload = () => {
       bundle[key] = img;
       onUpdate(key);
+      markDone();
     };
     img.onerror = (err: unknown) => {
       console.warn(`[bakery-painter] failed to load art ${key}:`, err);
+      failedKeys.push(key);
+      markDone();
     };
     img.src = url;
   }
@@ -719,32 +750,75 @@ export function drawCat(
     const cCol = cid0 % 3;
     const cRow = Math.floor(cid0 / 3);
     const breath0 = Math.sin(timeSec * (feverOn ? 7 : 2.8) + catDef.id) * 0.032;
-    const sway0 = pose === 1 || feverOn ? Math.sin(timeSec * 8 + catDef.id) * 0.065 : pose === 2 ? -0.07 : 0;
-    const bounce0 = feverOn ? -Math.abs(Math.sin(timeSec * 8 + catDef.id)) * 9 : 0;
+    // 4 种姿态在动态橱窗与静态拍立得下均有清晰可辨识的体态与装饰区分
+    const poseAngle =
+      feverOn
+        ? Math.sin(timeSec * 8 + catDef.id) * 0.08
+        : pose === 1
+          ? -0.11 + Math.sin(timeSec * 8 + catDef.id) * 0.05
+          : pose === 2
+            ? 0.15
+            : pose === 3
+              ? -0.02
+              : 0;
+    const poseScaleX = pose === 0 ? 1.07 : pose === 2 ? 1.13 : pose === 3 ? 1.03 : 0.98;
+    const poseScaleY = pose === 0 ? 0.90 : pose === 2 ? 0.91 : pose === 1 ? 1.05 : 1.04;
+    const bounce0 = feverOn ? -Math.abs(Math.sin(timeSec * 8 + catDef.id)) * 9 : pose === 1 ? -3 * s : 0;
     const drawSz = 78 * s;
 
     ctx.save();
     ctx.translate(x, y + bounce0);
     ctx.fillStyle = 'rgba(118, 82, 54, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(0, drawSz * 0.30, drawSz * 0.34, drawSz * 0.10, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, drawSz * 0.30, drawSz * 0.34 * poseScaleX, drawSz * 0.10, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.rotate(sway0);
-    ctx.scale((flip ? -1 : 1) * (1 + breath0), 1 - breath0);
+    ctx.rotate(poseAngle);
+    ctx.scale((flip ? -1 : 1) * poseScaleX * (1 + breath0), poseScaleY * (1 - breath0));
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(art.cats, cCol * 256, cRow * 256, 256, 256, -drawSz / 2, -drawSz * 0.62, drawSz, drawSz);
     ctx.restore();
 
-    if (pose === 0 && !feverOn) {
-      const zb = Math.sin(timeSec * 2.4 + catDef.id) * 3;
-      ctx.save();
-      ctx.fillStyle = '#8A6B58';
-      ctx.font = `bold ${Math.round(11 * s)}px sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText('zZ', x + 18 * s, y - 26 * s + zb);
-      ctx.restore();
+    if (!feverOn) {
+      const zb = Math.sin(timeSec * 2.4 + catDef.id) * 2.5;
+      if (pose === 0) {
+        // 窝睡：柔和 zZ 睡眠气泡
+        ctx.save();
+        ctx.fillStyle = '#8A6B58';
+        ctx.font = `bold ${Math.round(12 * s)}px sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText('zZ', x + 18 * s, y - 26 * s + zb);
+        ctx.restore();
+      } else if (pose === 1) {
+        // 踩奶：粉红小爱心与肉垫律动符
+        ctx.save();
+        ctx.fillStyle = '#F07C8C';
+        ctx.font = `bold ${Math.round(13 * s)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('♥', x + 20 * s, y - 30 * s - zb);
+        ctx.fillStyle = '#E89B4C';
+        ctx.font = `bold ${Math.round(11 * s)}px sans-serif`;
+        ctx.fillText('♪', x - 22 * s, y - 24 * s + zb);
+        ctx.restore();
+      } else if (pose === 2) {
+        // 伸懒腰：舒展弯弧动感线
+        ctx.save();
+        ctx.strokeStyle = '#E89B4C';
+        ctx.lineWidth = Math.max(1.8, 2.2 * s);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(x + 22 * s, y - 24 * s, 7 * s, -0.9, 0.7);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x - 24 * s, y - 16 * s, 6 * s, 2.4, 3.9);
+        ctx.stroke();
+        ctx.restore();
+      } else if (pose === 3) {
+        // 坐姿：头顶小金星闪耀
+        drawStarShape(ctx, x + 18 * s, y - 34 * s, 4, 7 * s, 3 * s, '#FFD55C', OUTLINE);
+      }
     }
 
     if (showHeartBubble) {
@@ -1243,7 +1317,21 @@ export function renderBoardCanvas(
       cell.id === activeSrcId;
     const isGuideGen = Boolean(ui.highlightGenId && cell && cell.id === ui.highlightGenId);
 
-    if (isMatchTarget || isGuideGen) {
+    const shakeAnim = ui.shakeAnims?.[i];
+    const isShaking = Boolean(shakeAnim && nowMs < shakeAnim.until);
+    let shakeDx = 0;
+    if (isShaking && shakeAnim) {
+      const sp = 1 - (shakeAnim.until - nowMs) / shakeAnim.dur;
+      shakeDx = Math.sin(sp * Math.PI * 5) * 4.5 * (1 - sp);
+    }
+
+    if (isShaking) {
+      ctx.strokeStyle = '#E85D75';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(232, 93, 117, 0.18)';
+      ctx.fill();
+    } else if (isMatchTarget || isGuideGen) {
       ctx.strokeStyle = '#E89B4C';
       ctx.lineWidth = 2.8;
       ctx.stroke();
@@ -1268,7 +1356,7 @@ export function renderBoardCanvas(
     }
 
     const spriteSize = (cellSize - 8) * popScale;
-    const sx = cx + (cellSize - spriteSize) / 2;
+    const sx = cx + shakeDx + (cellSize - spriteSize) / 2;
     const sy = cy + (cellSize - spriteSize) / 2;
 
     ctx.save();

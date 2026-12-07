@@ -13,7 +13,7 @@
     "landing_behavior": "pause",
     "bgm_ducking_volume": 0.2
   },
-  "Button": "开业做甜品",
+  "Button": "直接进店",
   "RecommendReasonPrefix": "合出猫猫",
   "RecommendReasonSuffix": "招牌甜品",
   "PrimaryColor": "#864513",
