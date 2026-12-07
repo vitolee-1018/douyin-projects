@@ -9,9 +9,12 @@ dist-*/
 .env.*
 !.env.example
 
-# Interest-card CLI local runtime artifacts & caches
-.dycard/artifacts/
-.dycard/cache/
+# Interest-card CLI local runtime artifacts, caches & auto-installed official skills
+.dycard/
+.agents/
+.claude/
+.cursor/
+.trae/
 *.remote
 
 # OS & editor files
