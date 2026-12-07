@@ -377,7 +377,8 @@ export default function IndexPage() {
       >
         {slot.empty ? (
           <View className="empty-slot-inner">
-            <Text className="empty-slot-mark">已合出</Text>
+            <Text className="empty-slot-star">★</Text>
+            <Text className="empty-slot-mark">已烘焙</Text>
           </View>
         ) : (
           <View className="tile-inner">
@@ -442,7 +443,7 @@ export default function IndexPage() {
         ) : phase === 'play' ? (
           <View className="cat-play-stage">
             <View className="cat-greeting-row">
-              <View className="cat-avatar-frame">
+              <View className={stepIdx > 0 ? 'cat-avatar-frame is-cheer' : 'cat-avatar-frame'}>
                 {initialView.featuredCatImageUrl ? (
                   <Image
                     className="cat-avatar-img"
@@ -472,6 +473,9 @@ export default function IndexPage() {
           </View>
         ) : (
           <View className="cat-result-stage">
+            <View className="result-kicker">
+              <Text className="result-kicker-text">★ 今日招牌热乎出炉 ★</Text>
+            </View>
             <View className="result-hero-row">
               <View className="result-dessert-halo">
                 {resultView.finalItemImageUrl ? (
@@ -500,7 +504,9 @@ export default function IndexPage() {
             </View>
 
             <Text className="result-headline">{resultView.resultHeadline}</Text>
-            <Text className="result-quote">{resultView.resultQuote}</Text>
+            <Text className="result-quote">
+              {initialView.featuredCatName}店长打满分！迎新好礼已存入你的甜品屋
+            </Text>
 
             <View className="result-reward-row">
               <View className="reward-chip">

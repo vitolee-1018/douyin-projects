@@ -159,7 +159,7 @@ export function createInitialState(nowMs?: number): GameState {
     supplyNextAt: 0,
     photo: {
       filter: 0,
-      cats: [{ id: 1, x: 0.22, y: 0.78, pose: 0, scale: 1, flip: 0 }],
+      cats: [{ id: 1, x: 0.28, y: 0.50, pose: 0, scale: 1, flip: 0 }],
       desserts: [],
       stickers: [{ id: 0, x: 0.22, y: 0.16, rot: -5 }],
     },
@@ -1365,7 +1365,13 @@ export function deserializeState(raw: unknown, nowMs?: number): GameState {
   if (rec.photo && typeof rec.photo === 'object') {
     base.photo = {
       filter: Math.max(0, Math.min(3, Number(rec.photo.filter) || 0)),
-      cats: Array.isArray(rec.photo.cats) ? rec.photo.cats.slice(0, 6) : base.photo.cats,
+      cats: Array.isArray(rec.photo.cats)
+        ? rec.photo.cats.slice(0, 6).map((c) =>
+            c && c.id === 1 && Math.abs(c.x - 0.22) < 0.005 && Math.abs(c.y - 0.78) < 0.005
+              ? { ...c, x: 0.28, y: 0.50 }
+              : c,
+          )
+        : base.photo.cats,
       desserts: Array.isArray(rec.photo.desserts) ? rec.photo.desserts.slice(0, 8) : [],
       stickers: Array.isArray(rec.photo.stickers) ? rec.photo.stickers.slice(0, 6) : base.photo.stickers,
     };

@@ -5,7 +5,7 @@
  * 15 项成就、20 款图鉴、开放域榜单、3:4 拍立得摆拍、相册保存与好友串门模式。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Canvas, Text, View } from '@tarojs/components';
+import { Canvas, Image, Text, View } from '@tarojs/components';
 import { useDidHide, useDidShow, useLoad, useShareAppMessage } from '@tarojs/taro';
 import { Button } from '@open-dy/vibecoding-sdk-taro/ui/button';
 import {
@@ -73,6 +73,7 @@ import {
   type GameState,
   type VisitSnapshotParsed,
 } from '@/core';
+import { ORDER_ITEM_ICON_URLS } from '@/lib/art-urls';
 import {
   createEmptyArtBundle,
   loadArtBundleForCanvas,
@@ -117,7 +118,7 @@ const SHORT_ORDER_NAMES: Record<string, string> = {
 export default function IndexPage() {
   const initialNow = Date.now();
   const stateRef = useRef<GameState>(loadGameState(initialNow));
-  const [, setRenderTick] = useState(0);
+  const [renderTick, setRenderTick] = useState(0);
   const [nowMs, setNowMs] = useState(initialNow);
 
   const [modal, setModal] = useState<ModalType>(null);
@@ -307,21 +308,109 @@ export default function IndexPage() {
     };
   });
 
+  // 同步绘制单帧（首帧立现、图集加载完成与切回前台时调用，杜绝空白帧）
+  const paintFrameNow = useCallback(
+    (forceShop = false, forceBoard = false) => {
+      if (hiddenRef.current || !mountedRef.current) return;
+      const now = Date.now();
+      const timeSec = (now - startTimeRef.current) / 1000;
+      const s = stateRef.current;
+      const ui = uiRef.current;
+
+      // 5 秒无操作自动提示一对可合并项
+      if (!ui.drag && now - lastActionAtRef.current > 5000) {
+        const hint = findMergeHint(s.board);
+        ui.hintPair = hint;
+        if (hint) boardDirtyRef.current = true;
+      }
+
+      // 橱窗 15 FPS 绘制
+      if (shopCanvas.ctxRef.current && (forceShop || now - lastShopDrawAtRef.current >= 66)) {
+        lastShopDrawAtRef.current = now;
+        const rect = shopCanvas.canvasRectRef.current;
+        try {
+          renderShopCanvas(
+            shopCanvas.ctxRef.current,
+            shopArtRef.current,
+            rect.width,
+            rect.height,
+            s,
+            timeSec,
+            now,
+            catHitTargetsRef.current,
+            visitDataRef.current
+              ? {
+                  areas: visitDataRef.current.areas,
+                  cats: visitDataRef.current.cats,
+                  filter: visitDataRef.current.filter,
+                }
+              : null,
+          );
+        } catch (err) {
+          console.error('[cat-bakery] renderShopCanvas error:', err);
+        }
+      }
+
+      // 检查棋盘是否有活跃动画/泡泡/粒子/拖拽
+      let hasMotion = Boolean(ui.drag?.active || ui.particles.length > 0 || ui.hintPair);
+      if (!hasMotion) {
+        for (const k of Object.keys(ui.cellAnims)) {
+          if (ui.cellAnims[Number(k)]?.until > now) {
+            hasMotion = true;
+            break;
+          }
+        }
+      }
+      if (!hasMotion) {
+        for (let i = 0; i < s.board.length; i += 1) {
+          if (s.board[i]?.bubbleUntil) {
+            hasMotion = true;
+            break;
+          }
+        }
+      }
+
+      if (boardCanvas.ctxRef.current && (forceBoard || boardDirtyRef.current || hasMotion)) {
+        boardDirtyRef.current = false;
+        const rect = boardCanvas.canvasRectRef.current;
+        try {
+          boardMetricsRef.current = renderBoardCanvas(
+            boardCanvas.ctxRef.current,
+            boardArtRef.current,
+            rect.width,
+            rect.height,
+            s,
+            ui,
+            timeSec,
+            now,
+          );
+        } catch (err) {
+          console.error('[cat-bakery] renderBoardCanvas error:', err);
+        }
+      }
+    },
+    [boardCanvas.canvasRectRef, boardCanvas.ctxRef, shopCanvas.canvasRectRef, shopCanvas.ctxRef],
+  );
+
   // 加载水彩原画图集到两个 Canvas
   useEffect(() => {
     if (!shopCanvas.canvasReady || !shopCanvas.canvasRef.current) return;
     loadArtBundleForCanvas(shopCanvas.canvasRef.current, shopArtRef.current, () => {
       lastShopDrawAtRef.current = 0;
+      paintFrameNow(true, false);
     });
-  }, [shopCanvas.canvasReady, shopCanvas.canvasEpoch, shopCanvas.canvasRef]);
+    paintFrameNow(true, false);
+  }, [shopCanvas.canvasReady, shopCanvas.canvasEpoch, shopCanvas.canvasRef, paintFrameNow]);
 
   useEffect(() => {
     if (!boardCanvas.canvasReady || !boardCanvas.canvasRef.current) return;
     loadArtBundleForCanvas(boardCanvas.canvasRef.current, boardArtRef.current, () => {
       boardDirtyRef.current = true;
+      paintFrameNow(false, true);
     });
     boardDirtyRef.current = true;
-  }, [boardCanvas.canvasReady, boardCanvas.canvasEpoch, boardCanvas.canvasRef]);
+    paintFrameNow(false, true);
+  }, [boardCanvas.canvasReady, boardCanvas.canvasEpoch, boardCanvas.canvasRef, paintFrameNow]);
 
   // 帧循环（棋盘按需重绘，橱窗 ~15fps 轻呼吸陪伴）
   const runFrame = useCallback(() => {
@@ -329,84 +418,21 @@ export default function IndexPage() {
       loopActiveRef.current = false;
       return;
     }
-    const now = Date.now();
-    const timeSec = (now - startTimeRef.current) / 1000;
-    const s = stateRef.current;
-    const ui = uiRef.current;
-
-    // 5 秒无操作自动提示一对可合并项
-    if (!ui.drag && now - lastActionAtRef.current > 5000) {
-      const hint = findMergeHint(s.board);
-      ui.hintPair = hint;
-      if (hint) boardDirtyRef.current = true;
+    paintFrameNow(false, false);
+    if (hiddenRef.current || !mountedRef.current) {
+      loopActiveRef.current = false;
+      return;
     }
-
-    // 橱窗 15 FPS 绘制
-    if (shopCanvas.ctxRef.current && now - lastShopDrawAtRef.current >= 66) {
-      lastShopDrawAtRef.current = now;
-      const rect = shopCanvas.canvasRectRef.current;
-      renderShopCanvas(
-        shopCanvas.ctxRef.current,
-        shopArtRef.current,
-        rect.width,
-        rect.height,
-        s,
-        timeSec,
-        now,
-        catHitTargetsRef.current,
-        visitDataRef.current
-          ? {
-              areas: visitDataRef.current.areas,
-              cats: visitDataRef.current.cats,
-              filter: visitDataRef.current.filter,
-            }
-          : null,
-      );
-    }
-
-    // 检查棋盘是否有活跃动画/泡泡/粒子/拖拽
-    let hasMotion = Boolean(ui.drag?.active || ui.particles.length > 0 || ui.hintPair);
-    if (!hasMotion) {
-      for (const k of Object.keys(ui.cellAnims)) {
-        if (ui.cellAnims[Number(k)]?.until > now) {
-          hasMotion = true;
-          break;
-        }
-      }
-    }
-    if (!hasMotion) {
-      for (let i = 0; i < s.board.length; i += 1) {
-        if (s.board[i]?.bubbleUntil) {
-          hasMotion = true;
-          break;
-        }
-      }
-    }
-
-    if (boardCanvas.ctxRef.current && (boardDirtyRef.current || hasMotion)) {
-      boardDirtyRef.current = false;
-      const rect = boardCanvas.canvasRectRef.current;
-      boardMetricsRef.current = renderBoardCanvas(
-        boardCanvas.ctxRef.current,
-        boardArtRef.current,
-        rect.width,
-        rect.height,
-        s,
-        ui,
-        timeSec,
-        now,
-      );
-    }
-
     frameScheduler.scheduleNextFrame(runFrame);
-  }, [boardCanvas.canvasRectRef, boardCanvas.ctxRef, frameScheduler, shopCanvas.canvasRectRef, shopCanvas.ctxRef]);
+  }, [frameScheduler, paintFrameNow]);
 
   const startLoop = useCallback(() => {
     if (hiddenRef.current || !mountedRef.current || loopActiveRef.current) return;
     loopActiveRef.current = true;
     frameScheduler.resume();
+    paintFrameNow(true, true);
     frameScheduler.scheduleNextFrame(runFrame);
-  }, [frameScheduler, runFrame]);
+  }, [frameScheduler, paintFrameNow, runFrame]);
 
   useEffect(() => {
     if (shopCanvas.canvasReady || boardCanvas.canvasReady) {
@@ -1066,15 +1092,19 @@ export default function IndexPage() {
                   const def = ITEMS[reqId];
                   const hasOne = Boolean(findBoardIndicesForReq(s.board, [reqId]));
                   const label = SHORT_ORDER_NAMES[reqId] || def?.name || reqId;
+                  const iconUrl = ORDER_ITEM_ICON_URLS[reqId];
                   return (
                     <View
                       key={`${reqId}-${j}`}
                       className={
                         hasOne
-                          ? 'rounded-md bg-[#7CB798] px-1.5 py-0.5'
-                          : 'rounded-md bg-[#F3E6D3] px-1.5 py-0.5'
+                          ? 'flex flex-row items-center gap-1 rounded-md bg-[#7CB798] px-1.5 py-0.5'
+                          : 'flex flex-row items-center gap-1 rounded-md bg-[#F6EBDC] px-1.5 py-0.5'
                       }
                     >
+                      {iconUrl ? (
+                        <Image src={iconUrl} mode="aspectFit" className="h-4 w-4 shrink-0" />
+                      ) : null}
                       <Text className={hasOne ? 'text-xs font-bold text-white' : 'text-xs font-semibold text-[#5B3E31]'}>
                         {order.req.length > 1 ? label.slice(0, 3) : label.slice(0, 5)}
                       </Text>
@@ -1500,6 +1530,7 @@ export default function IndexPage() {
       <PhotoModeOverlay
         visible={photoOpen}
         state={s}
+        renderVersion={renderTick}
         onUpdatePhoto={(updater) => {
           updater(stateRef.current);
           persistNow();

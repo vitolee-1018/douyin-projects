@@ -33,13 +33,14 @@ import { CustomNavSpace } from '@/components/custom-nav-space';
 interface PhotoModeOverlayProps {
   visible: boolean;
   state: GameState;
+  renderVersion: number;
   onUpdatePhoto: (updater: (s: GameState) => void) => void;
   onOpenRename: () => void;
   onClose: () => void;
 }
 
-const PHOTO_W = 540;
-const PHOTO_H = 720;
+const PHOTO_W = 576;
+const PHOTO_H = 768;
 
 type PrivacyResult = { event: 'agree'; buttonId: string } | { event: 'disagree' };
 type PrivacyResolve = (result: PrivacyResult) => void;
@@ -47,6 +48,7 @@ type PrivacyResolve = (result: PrivacyResult) => void;
 export function PhotoModeOverlay({
   visible,
   state,
+  renderVersion,
   onUpdatePhoto,
   onOpenRename,
   onClose,
@@ -130,7 +132,7 @@ export function PhotoModeOverlay({
       drawNow();
     });
     drawNow();
-  }, [visible, canvasReady, canvasEpoch, drawNow, canvasRef]);
+  }, [visible, canvasReady, canvasEpoch, renderVersion, drawNow, canvasRef]);
 
   const toFrameNorm = useCallback(
     (e: any): { nx: number; ny: number } | null => {
@@ -142,7 +144,7 @@ export function PhotoModeOverlay({
       const padNormX = 44 / 1080;
       const padNormY = 44 / 1440;
       const fwNorm = (1080 - 88) / 1080;
-      const fhNorm = 1040 / 1440;
+      const fhNorm = 980 / 1440;
       const nx = Math.max(0.08, Math.min(0.92, (rx - padNormX) / fwNorm));
       const ny = Math.max(0.10, Math.min(0.90, (ry - padNormY) / fhNorm));
       return { nx, ny };
@@ -222,12 +224,12 @@ export function PhotoModeOverlay({
   const handleAutoArrange = useCallback(() => {
     onUpdatePhoto((s) => {
       const catSlots = [
-        { x: 0.22, y: 0.78, pose: 1 },
-        { x: 0.44, y: 0.72, pose: 3 },
-        { x: 0.66, y: 0.78, pose: 0 },
-        { x: 0.80, y: 0.56, pose: 2 },
-        { x: 0.34, y: 0.84, pose: 3 },
-        { x: 0.56, y: 0.84, pose: 1 },
+        { x: 0.28, y: 0.50, pose: 1 },
+        { x: 0.68, y: 0.50, pose: 3 },
+        { x: 0.26, y: 0.88, pose: 0 },
+        { x: 0.72, y: 0.88, pose: 2 },
+        { x: 0.48, y: 0.89, pose: 3 },
+        { x: 0.50, y: 0.49, pose: 1 },
       ];
       s.photo.cats = s.cats.unlocked.map((id, i) => ({
         id,
@@ -303,7 +305,7 @@ export function PhotoModeOverlay({
       </View>
 
       <View className="flex flex-1 items-center justify-center px-4 py-1">
-        <View className="aspect-3/4 h-full max-h-96 overflow-hidden rounded-2xl border-2 border-[#E5D3BC] bg-[#FFFBF4] shadow-lg">
+        <View className="h-96 w-72 overflow-hidden rounded-2xl border-2 border-[#E5D3BC] bg-[#FFFBF4] shadow-lg">
           <Canvas
             id="photo-canvas"
             type="2d"
@@ -423,7 +425,7 @@ export function PhotoModeOverlay({
         {/* 底部三动作：保存相册 / 分享好友串门 / 拍抖音 */}
         <View className="mt-1 flex flex-row gap-2">
           <Button
-            className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl bg-[#7CB798] text-xs font-bold text-white"
+            className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl border-b-2 border-[#558f70] bg-[#7CB798] text-xs font-bold text-white shadow-sm"
             disabled={saving}
             onClick={() => void handleSaveAlbum()}
           >
@@ -432,7 +434,7 @@ export function PhotoModeOverlay({
           </Button>
           <Button
             openType="share"
-            className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl bg-[#E89B4C] text-xs font-bold text-white"
+            className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl border-b-2 border-[#b96b20] bg-[#E89B4C] text-xs font-bold text-white shadow-sm"
           >
             <Share2 size={14} color="#FFFFFF" />
             <Text className="text-xs font-bold text-white">邀友串门</Text>
@@ -440,7 +442,7 @@ export function PhotoModeOverlay({
           <Button
             openType="share"
             dataChannel="video"
-            className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl bg-[#F07C8C] text-xs font-bold text-white"
+            className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl border-b-2 border-[#c85566] bg-[#F07C8C] text-xs font-bold text-white shadow-sm"
           >
             <Video size={14} color="#FFFFFF" />
             <Text className="text-xs font-bold text-white">拍抖音</Text>

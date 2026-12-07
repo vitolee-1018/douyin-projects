@@ -129,13 +129,6 @@ export function loadArtBundleForCanvas(
     }
     if (!img) continue;
 
-    if ('crossOrigin' in img) {
-      try {
-        img.crossOrigin = 'anonymous';
-      } catch {
-        // ignore
-      }
-    }
     img.onload = () => {
       bundle[key] = img;
       onUpdate(key);
@@ -148,8 +141,8 @@ export function loadArtBundleForCanvas(
 }
 
 function drawImageCover(ctx: CanvasRenderingContext2D, img: any, w: number, h: number): void {
-  const iw = img.naturalWidth || img.width || 960;
-  const ih = img.naturalHeight || img.height || 540;
+  const iw = img.width || img.naturalWidth || 960;
+  const ih = img.height || img.naturalHeight || 540;
   const scale = Math.max(w / iw, h / ih);
   const dw = iw * scale;
   const dh = ih * scale;
@@ -1431,7 +1424,7 @@ export function renderPolaroidCard(
 
   const pad = Math.round(44 * scale);
   const frameW = W - pad * 2;
-  const frameH = Math.round(1040 * scale);
+  const frameH = Math.round(980 * scale);
 
   ctx.save();
   roundRectPath(ctx, pad, pad, frameW, frameH, Math.round(28 * scale));
@@ -1446,12 +1439,21 @@ export function renderPolaroidCard(
     drawItemSprite(ctx, art, d.id, d.x * frameW - dsz / 2, d.y * frameH - dsz / 2, dsz);
   }
 
-  // 摆拍猫咪
+  // 摆拍猫咪（带柔和接地软阴影，确保在柜台台面或木地板透视自然）
   for (let ci = 0; ci < sceneData.cats.length; ci += 1) {
     const c = sceneData.cats[ci];
     const cDef = CATS[c.id - 1];
     if (!cDef) continue;
-    drawCat(ctx, art, cDef, c.x * frameW, c.y * frameH, (c.scale || 1) * 2.5 * scale, c.pose || 0, !!c.flip, timeSec || 0, false, false);
+    const cx = c.x * frameW;
+    const cy = c.y * frameH;
+    const cScale = (c.scale || 1) * 2.5 * scale;
+    ctx.save();
+    ctx.fillStyle = 'rgba(74, 42, 22, 0.20)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 4 * cScale, 28 * cScale, 7.5 * cScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    drawCat(ctx, art, cDef, cx, cy, cScale, c.pose || 0, !!c.flip, timeSec || 0, false, false);
   }
 
   // 贴纸
@@ -1505,37 +1507,37 @@ export function renderPolaroidCard(
   ctx.lineWidth = Math.max(2, 4 * scale);
   ctx.stroke();
 
-  // 底部信息区
-  const infoTop = pad + frameH + Math.round(52 * scale);
-  ctx.fillStyle = '#5B3E31';
-  ctx.font = `bold ${Math.round(44 * scale)}px sans-serif`;
+  // 底部信息区（经典拍立得留白 + 高清可读印刷排版）
+  const infoTop = pad + frameH + Math.round(46 * scale);
+  ctx.fillStyle = '#4A2B1D';
+  ctx.font = `bold ${Math.round(56 * scale)}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(`「${sceneData.shopName || '我的猫猫甜品屋'}」`, pad, infoTop);
 
-  ctx.fillStyle = '#E89B4C';
-  ctx.font = `bold ${Math.round(32 * scale)}px sans-serif`;
+  ctx.fillStyle = '#C96F24';
+  ctx.font = `bold ${Math.round(40 * scale)}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
   ctx.textAlign = 'right';
-  ctx.fillText(`累计 ★${sceneData.starSum || 0} · 猫猫 ${sceneData.catCount || 1}/6`, W - pad, infoTop + Math.round(6 * scale));
+  ctx.fillText(`★${sceneData.starSum || 0} · 猫猫 ${sceneData.catCount || 1}/6`, W - pad, infoTop + Math.round(10 * scale));
 
-  ctx.fillStyle = '#9C7A65';
-  ctx.font = `${Math.round(27 * scale)}px sans-serif`;
+  ctx.fillStyle = '#73513E';
+  ctx.font = `600 ${Math.round(38 * scale)}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
   ctx.textAlign = 'left';
   const titlePrefix = sceneData.shopTitle ? `${sceneData.shopTitle} · ` : '';
-  ctx.fillText(`${titlePrefix}开业第 ${sceneData.dayCount || 1} 天 · 图鉴 ${sceneData.dexCount || 1}/20`, pad, infoTop + Math.round(66 * scale));
+  ctx.fillText(`${titlePrefix}第 ${sceneData.dayCount || 1} 天 · 图鉴 ${sceneData.dexCount || 1}/20`, pad, infoTop + Math.round(84 * scale));
 
-  const footY = H - Math.round(64 * scale);
-  ctx.strokeStyle = '#E8D8C5';
-  ctx.lineWidth = Math.max(1.5, 2 * scale);
+  const footY = H - Math.round(74 * scale);
+  ctx.strokeStyle = '#DFC8AE';
+  ctx.lineWidth = Math.max(1.5, 2.5 * scale);
   ctx.beginPath();
-  ctx.moveTo(pad, footY - Math.round(22 * scale));
-  ctx.lineTo(W - pad, footY - Math.round(22 * scale));
+  ctx.moveTo(pad, footY - Math.round(24 * scale));
+  ctx.lineTo(W - pad, footY - Math.round(24 * scale));
   ctx.stroke();
 
-  ctx.fillStyle = '#8C6B57';
-  ctx.font = `bold ${Math.round(26 * scale)}px sans-serif`;
+  ctx.fillStyle = '#6E4F3D';
+  ctx.font = `600 ${Math.round(36 * scale)}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
   ctx.textAlign = 'left';
-  ctx.fillText('猫猫甜品屋 · 奶油法式二合小店 温暖营业中', pad, footY);
+  ctx.fillText('猫猫甜品屋 · 奶油法式二合小店', pad, footY);
 
   ctx.restore();
 }

@@ -230,6 +230,8 @@ export function useCanvas2D(options: Canvas2DOptions) {
 export function useFrameScheduler() {
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafBrokenRef = useRef(false);
   const ticketRef = useRef(0);
   const suspendedRef = useRef(false);
   const disposedRef = useRef(false);
@@ -244,6 +246,10 @@ export function useFrameScheduler() {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (watchdogRef.current !== null) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
   }, []);
 
   const scheduleNextFrame = useCallback(
@@ -252,12 +258,37 @@ export function useFrameScheduler() {
       cancelScheduledFrame();
       const myTicket = ticketRef.current;
 
-      if (typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function') {
+      if (
+        !rafBrokenRef.current &&
+        typeof requestAnimationFrame === 'function' &&
+        typeof cancelAnimationFrame === 'function'
+      ) {
         rafRef.current = requestAnimationFrame((ts) => {
           if (myTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
           rafRef.current = null;
+          if (watchdogRef.current !== null) {
+            clearTimeout(watchdogRef.current);
+            watchdogRef.current = null;
+          }
           callback(ts);
         });
+        // 某些运行时（如隐藏 service iframe）存在 rAF 但永不回调：80ms 看门狗自动切至 Timer 兜底
+        watchdogRef.current = setTimeout(() => {
+          if (myTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
+          watchdogRef.current = null;
+          if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(rafRef.current);
+          }
+          rafRef.current = null;
+          rafBrokenRef.current = true;
+          ticketRef.current += 1;
+          const fallbackTicket = ticketRef.current;
+          timerRef.current = setTimeout(() => {
+            if (fallbackTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
+            timerRef.current = null;
+            callback(Date.now());
+          }, 0);
+        }, 80);
         return;
       }
 

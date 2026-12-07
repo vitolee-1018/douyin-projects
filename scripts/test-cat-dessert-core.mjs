@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 register(
   `data:text/javascript,${encodeURIComponent(`
@@ -22,7 +22,7 @@ register(
 );
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const core = await import(path.resolve(__dirname, '../shared/cat-dessert-core/index.ts'));
+const core = await import(pathToFileURL(path.resolve(__dirname, '../shared/cat-dessert-core/index.ts')).href);
 
 const tests = [];
 function test(name, fn) {
