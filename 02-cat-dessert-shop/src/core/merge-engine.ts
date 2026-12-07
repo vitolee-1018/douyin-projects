@@ -41,13 +41,15 @@ import type {
 } from './types';
 
 export const SAVE_VERSION = 2;
-export const MAX_ENERGY = 100;
-export const OVERFLOW_ENERGY = 150;
+export const MAX_ENERGY = 60;
+export const INITIAL_ENERGY = 50;
+export const OVERFLOW_ENERGY = 90;
 export const ENERGY_REGEN_MS = 120000; // 2 分钟回 1 体力
-export const TEA_COOLDOWN_MS = 600000; // 10 分钟免费猫猫茶
-export const CAT_PET_COOLDOWN_MS = 900000; // 15 分钟摸猫回体
-export const FEVER_DURATION_MS = 15000; // 15 秒猫猫踩奶 Fever
-export const TIMED_SUPPLY_MS = 1800000; // 30 分钟循环补给盒（+15 ⚡）
+export const TEA_COOLDOWN_MS = 1200000; // 20 分钟免费猫猫茶（+10⚡）
+export const CAT_PET_COOLDOWN_MS = 900000; // 15 分钟摸猫回体（+2⚡）
+export const FEVER_DURATION_MS = 10000; // 10 秒猫猫踩奶 Fever
+export const TIMED_SUPPLY_MS = 1800000; // 30 分钟循环补给盒（+8⚡）
+export const MAX_DAILY_SHARE_REFILLS = 3; // 每日分享加满体力上限 3 次
 export const BUBBLE_DURATION_MS = 20000; // 20 秒幸运泡泡，过期变铜星糖
 export const VIP_DURATION_MS = 120000; // 2 分钟神秘探店 VIP 限时加急单
 
@@ -103,7 +105,7 @@ export function createInitialState(nowMs?: number): GameState {
   return {
     v: SAVE_VERSION,
     ts: now,
-    en: MAX_ENERGY,
+    en: INITIAL_ENERGY,
     enTs: now,
     teaCd: 0,
     star: 0,
@@ -117,7 +119,7 @@ export function createInitialState(nowMs?: number): GameState {
     shopName: '我的猫猫甜品屋',
     firstDay: today,
     dayCount: 1,
-    feverMeter: 20,
+    feverMeter: 0,
     feverUntil: 0,
     comboCount: 0,
     lastMergeAt: 0,
@@ -128,9 +130,9 @@ export function createInitialState(nowMs?: number): GameState {
     board: createInitialBoard(),
     fridge: [],
     orders: [
-      { id: 1, slot: 0, customer: '蛋挞想吃', req: ['A3'], star: 20, en: 3 },
-      { id: 2, slot: 1, customer: '熟客小满', req: ['B3'], star: 22, en: 3 },
-      { id: 3, slot: 2, customer: '甜点预约', req: ['C3'], star: 37, en: 4 },
+      { id: 1, slot: 0, customer: '蛋挞想吃', req: ['A3'], star: 20, en: 1 },
+      { id: 2, slot: 1, customer: '熟客小满', req: ['B3'], star: 22, en: 1 },
+      { id: 3, slot: 2, customer: '甜点预约', req: ['C3'], star: 37, en: 2 },
     ],
     nextOrderId: 4,
     slot3RefreshAt: 0,
@@ -168,6 +170,9 @@ export function createInitialState(nowMs?: number): GameState {
     guideSeen: false,
     muted: false,
     handoffClaimedDay: '',
+    followRefillDone: false,
+    shareRefillDay: today,
+    shareRefillCount: 0,
   };
 }
 
@@ -253,6 +258,10 @@ export function tickTime(state: GameState, nowMs?: number): GameState {
   if (state.mealsDay !== today) {
     state.mealsDay = today;
     state.mealsClaimed = [];
+  }
+  if (state.shareRefillDay !== today) {
+    state.shareRefillDay = today;
+    state.shareRefillCount = 0;
   }
   if (state.vipOrder && now >= state.vipOrder.expiresAt) {
     state.vipOrder = null;
@@ -495,7 +504,7 @@ export function moveOrMerge(
 
     const newDex = recordDex(state, nextId);
     const broken = unlockAdjacentLocks(state, toIdx);
-    const feverTriggered = addFeverMeter(state, state.comboCount >= 2 ? 14 : 8, now);
+    const feverTriggered = addFeverMeter(state, state.comboCount >= 2 ? 9 : 5, now);
 
     // 奶油幸运泡泡：合出 Lv.3+ 主线甜品时 22% 概率在相邻空位弹出同款副本
     let bubbleIdx = -1;
@@ -707,12 +716,12 @@ function generateOrderForSlot(state: GameState, slot: 0 | 1 | 2, rngFn?: () => n
 
   let star = 0;
   let en = 0;
-  const enByLv = [0, 1, 2, 3, 6, 10, 18, 28];
+  const enByLv = [0, 0, 1, 1, 2, 4, 7, 12];
   for (let k = 0; k < req.length; k += 1) {
     const def = ITEMS[req[k]];
     const mult = def.chain === 'C' ? 1.85 : 1.25;
     star += Math.round(def.starVal * mult);
-    en += (enByLv[def.level] || 3) + (def.chain === 'C' ? 1 : 0);
+    en += (enByLv[def.level] || 1) + (def.chain === 'C' && def.level >= 3 ? 1 : 0);
   }
 
   const order: OrderItem = {
@@ -764,7 +773,7 @@ export function deliverOrder(state: GameState, orderId: number, nowMs?: number, 
     state.coin = (state.coin || 0) + 25;
     const s1 = findNearestEmptyCell(state.board, idxOf(2, 2));
     if (s1 !== -1) state.board[s1] = { id: 'E2', lock: 0 };
-    else state.en = Math.min(OVERFLOW_ENERGY, state.en + 25);
+    else state.en = Math.min(OVERFLOW_ENERGY, state.en + 15);
     const s2 = findNearestEmptyCell(state.board, idxOf(2, 3));
     if (s2 !== -1) state.board[s2] = { id: 'T2', lock: 0 };
     else {
@@ -880,11 +889,11 @@ export function petCat(state: GameState, catId: number, nowMs?: number, rngFn?: 
   let energyGain = 0;
   let feverTriggered = false;
   if (now >= cdUntil) {
-    energyGain = 5;
+    energyGain = 2;
     state.en = Math.min(OVERFLOW_ENERGY, state.en + energyGain);
     state.cats.petCd[String(catId)] = now + CAT_PET_COOLDOWN_MS;
     state.petSum = (state.petSum || 0) + 1;
-    feverTriggered = addFeverMeter(state, 20, now);
+    feverTriggered = addFeverMeter(state, 12, now);
   }
   const catDef = CATS[catId - 1] || CATS[0];
   const bark = catDef.barks[Math.floor(rand() * catDef.barks.length)];
@@ -916,9 +925,9 @@ export function claimCatTea(state: GameState, nowMs?: number) {
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
   tickTime(state, now);
   if (!canClaimCatTea(state, now)) return { ok: false as const, reason: 'unavailable' };
-  state.en = Math.min(OVERFLOW_ENERGY, state.en + 20);
+  state.en = Math.min(OVERFLOW_ENERGY, state.en + 10);
   state.teaCd = now + TEA_COOLDOWN_MS;
-  return { ok: true as const, gained: 20 };
+  return { ok: true as const, gained: 10 };
 }
 
 export function getMilkPrice(state: GameState): number {
@@ -1056,9 +1065,65 @@ export function claimTimedSupply(state: GameState, nowMs?: number) {
   if (now < (state.supplyNextAt || 0)) {
     return { ok: false as const, reason: 'cooldown', remainMs: (state.supplyNextAt || 0) - now };
   }
-  state.en = Math.min(OVERFLOW_ENERGY, state.en + 15);
+  state.en = Math.min(OVERFLOW_ENERGY, state.en + 8);
   state.supplyNextAt = now + TIMED_SUPPLY_MS;
-  return { ok: true as const, energy: 15 };
+  return { ok: true as const, energy: 8 };
+}
+
+export function getSocialRefillStatus(state: GameState, nowMs?: number) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  tickTime(state, now);
+  const shareUsedToday = Math.max(0, state.shareRefillCount || 0);
+  return {
+    followAvailable: !state.followRefillDone,
+    shareUsedToday,
+    shareRemainingToday: Math.max(0, MAX_DAILY_SHARE_REFILLS - shareUsedToday),
+    shareMaxDaily: MAX_DAILY_SHARE_REFILLS,
+  };
+}
+
+export function claimSocialEnergyRefill(
+  state: GameState,
+  kind: 'follow' | 'share',
+  nowMs?: number,
+) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  tickTime(state, now);
+  const today = getBeijingDateKey(now);
+  if (kind === 'follow') {
+    if (state.followRefillDone) {
+      return { ok: false as const, reason: 'already_claimed' };
+    }
+    state.followRefillDone = true;
+    const before = state.en;
+    state.en = Math.max(state.en, MAX_ENERGY);
+    state.enTs = now;
+    return {
+      ok: true as const,
+      kind,
+      energy: state.en,
+      added: Math.max(0, state.en - before),
+      shareRemainingToday: Math.max(0, MAX_DAILY_SHARE_REFILLS - (state.shareRefillCount || 0)),
+    };
+  }
+  if (state.shareRefillDay !== today) {
+    state.shareRefillDay = today;
+    state.shareRefillCount = 0;
+  }
+  if ((state.shareRefillCount || 0) >= MAX_DAILY_SHARE_REFILLS) {
+    return { ok: false as const, reason: 'daily_limit' };
+  }
+  state.shareRefillCount = (state.shareRefillCount || 0) + 1;
+  const before = state.en;
+  state.en = Math.max(state.en, MAX_ENERGY);
+  state.enTs = now;
+  return {
+    ok: true as const,
+    kind,
+    energy: state.en,
+    added: Math.max(0, state.en - before),
+    shareRemainingToday: Math.max(0, MAX_DAILY_SHARE_REFILLS - state.shareRefillCount),
+  };
 }
 
 function getMetricValue(state: GameState, metric: AchievementMetric): number {
@@ -1200,7 +1265,7 @@ export function applyCardHandoffBonus(
   }
 
   const bonusStar = mergeSteps >= 2 ? Math.min(30, Math.max(5, Number(handoff.bonusStar) || 20)) : 8;
-  const bonusEnergy = mergeSteps >= 2 ? Math.min(30, Math.max(5, Number(handoff.bonusEnergy) || 15)) : 8;
+  const bonusEnergy = mergeSteps >= 2 ? Math.min(15, Math.max(3, Number(handoff.bonusEnergy) || 8)) : 4;
 
   state.star += bonusStar;
   state.starSum += bonusStar;
@@ -1280,6 +1345,9 @@ export function serializeState(state: GameState): SerializedState {
     gs: state.guideSeen ? 1 : 0,
     muted: state.muted ? 1 : 0,
     hcd: state.handoffClaimedDay || '',
+    frd: state.followRefillDone ? 1 : 0,
+    srd: state.shareRefillDay || '',
+    src: state.shareRefillCount || 0,
   };
 }
 
@@ -1314,6 +1382,9 @@ export function deserializeState(raw: unknown, nowMs?: number): GameState {
   base.guideSeen = !!rec.gs;
   base.muted = !!rec.muted;
   base.handoffClaimedDay = typeof rec.hcd === 'string' ? rec.hcd : '';
+  base.followRefillDone = Boolean(rec.frd);
+  base.shareRefillDay = typeof rec.srd === 'string' && rec.srd ? rec.srd : base.shareRefillDay;
+  base.shareRefillCount = typeof rec.src === 'number' ? Math.max(0, Math.min(MAX_DAILY_SHARE_REFILLS, rec.src)) : 0;
 
   if (rec.gen && rec.gen.G1 && rec.gen.G2) {
     base.gen = {

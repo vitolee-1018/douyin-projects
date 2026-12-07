@@ -30,6 +30,7 @@ import {
   CHAINS,
   CHAIN_META,
   ITEMS,
+  MAX_ENERGY,
   findBoardIndicesForReq,
   getAchievementsProgress,
   getCurrentShopTitle,
@@ -38,6 +39,7 @@ import {
   getFridgeCapacity,
   getMealStatus,
   getMilkPrice,
+  getSocialRefillStatus,
   getTotalAreaProgress,
   type CatDef,
   type GameState,
@@ -57,6 +59,7 @@ export type ModalType =
   | 'rank'
   | 'confirmSell'
   | 'rename'
+  | 'noEnergy'
   | 'tutorial';
 
 export interface GameModalsProps {
@@ -85,6 +88,8 @@ export interface GameModalsProps {
   onSwitchRankTab: (tab: 1 | 2) => void;
   onConfirmSell: (idx: number) => void;
   onSaveShopName: (name: string) => void;
+  onSocialRefill: (kind: 'follow' | 'share') => void;
+  onOpenSupply: () => void;
   onOpenPhoto: () => void;
   onReplayTutorial: () => void;
   onTutNext: () => void;
@@ -98,7 +103,7 @@ const TUTORIAL_STEPS = [
   },
   {
     title: '点烤箱和咖啡机拿食材',
-    desc: '轻点复古烤箱或奶油咖啡机就能弹出新食材。连续合成攒满呼噜进度条，开启 15 秒「猫猫踩奶 Fever」，期间点机器完全不耗体力！',
+    desc: '轻点复古烤箱或奶油咖啡机就能弹出新食材。连续合成攒满呼噜进度条，开启 10 秒「猫猫踩奶 Fever」，期间点机器完全不耗体力！',
   },
   {
     title: '交付订单赚星星和体力',
@@ -209,6 +214,7 @@ export function GameModals(props: GameModalsProps) {
   else if (modal === 'rank') title = '猫猫甜品屋排行榜';
   else if (modal === 'confirmSell') title = '确认出售高阶甜品';
   else if (modal === 'rename') title = '修改甜品屋店名（限 12 字）';
+  else if (modal === 'noEnergy') title = '体力用完啦';
 
   const renderBody = () => {
     if (modal === 'renovate') {
@@ -444,9 +450,9 @@ export function GameModals(props: GameModalsProps) {
         <View className="flex flex-col gap-3 pb-4">
           <View className="flex flex-row items-center justify-between rounded-xl border border-[#E89B4C] bg-[#FFF5E2] p-3">
             <View className="flex flex-col">
-              <Text className="text-sm font-bold text-[#5B3E31]">金币杂货篮 · 小猫奶瓶 (+10⚡)</Text>
+              <Text className="text-sm font-bold text-[#5B3E31]">金币杂货篮 · 小猫奶瓶 (+6⚡)</Text>
               <Text className="text-xs text-[#9C7A65]">
-                今日已购 {state.milkBuysToday}/5 次 · 可合并升级满格奶桶 (+60⚡)
+                今日已购 {state.milkBuysToday}/5 次 · 可合并升级满格奶桶 (+35⚡)
               </Text>
             </View>
             <Button
@@ -512,7 +518,7 @@ export function GameModals(props: GameModalsProps) {
               </View>
               <View className="flex flex-col">
                 <Text className="text-sm font-bold text-[#5B3E31]">30 分钟循环体力盒</Text>
-                <Text className="text-xs text-[#9C7A65]">免费领取 +15⚡，随时开合不卡顿</Text>
+                <Text className="text-xs text-[#9C7A65]">免费领取 +8⚡，定时回店续航</Text>
               </View>
             </View>
             <Button
@@ -524,7 +530,7 @@ export function GameModals(props: GameModalsProps) {
               }
               onClick={props.onClaimTimedSupply}
             >
-              {timedReady ? '领取 +15⚡' : formatRemainMin((state.supplyNextAt || 0) - nowMs)}
+              {timedReady ? '领取 +8⚡' : formatRemainMin((state.supplyNextAt || 0) - nowMs)}
             </Button>
           </View>
 
@@ -590,7 +596,8 @@ export function GameModals(props: GameModalsProps) {
                   {a.desc}（{a.current}/{a.target}）
                 </Text>
                 <Text className="mt-0.5 text-xs text-[#C76E24]">
-                  奖励：★{a.star} · +{a.energy}⚡ · +{a.coin}币
+                  奖励：★{a.star}
+                  {a.energy > 0 ? ` · +${a.energy}⚡` : ''} · +{a.coin}币
                 </Text>
               </View>
               <Button
@@ -839,6 +846,121 @@ export function GameModals(props: GameModalsProps) {
 
     return null;
   };
+
+  if (modal === 'noEnergy') {
+    const social = getSocialRefillStatus(state, nowMs);
+    return (
+      <View className="fixed inset-0 z-[60] flex flex-col justify-center bg-black/50 px-5" onClick={onClose}>
+        <View
+          className="flex flex-col rounded-2xl border-2 border-[#E89B4C] bg-[#FDF6EC] px-4 pt-4 pb-5 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <View className="mb-2 flex flex-row items-center justify-between">
+            <View className="flex flex-row items-center gap-2">
+              <View className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFF1D6]">
+                <Zap size={17} color="#E89B4C" strokeWidth={2.4} />
+              </View>
+              <View className="flex flex-col">
+                <Text className="text-base font-bold text-[#5B3E31]">
+                  {state.en <= 0 ? '体力用完啦' : '免费一键加满体力'}
+                </Text>
+                <Text className="text-xs text-[#9C7A65]">
+                  {state.en >= MAX_ENERGY
+                    ? `当前 ${state.en}/${MAX_ENERGY}⚡ 已满，用完后再来领更划算哦`
+                    : `当前 ${state.en}/${MAX_ENERGY}⚡ · 完成任意小动作立刻加满`}
+                </Text>
+              </View>
+            </View>
+            <View
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3E6D3]"
+              onClick={onClose}
+            >
+              <X size={16} color="#5B3E31" strokeWidth={2.2} />
+            </View>
+          </View>
+
+          <View className="mt-2 flex flex-col gap-2.5">
+            {/* 引导 1：关注作者加满体力 */}
+            <View className="flex flex-row items-center justify-between gap-2 rounded-xl border border-[#E89B4C] bg-[#FFF8EB] p-3">
+              <View className="flex min-w-0 flex-1 flex-row items-center gap-2.5">
+                <View className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FFE8EE]">
+                  <Heart size={18} color="#EB5E74" strokeWidth={2.2} />
+                </View>
+                <View className="flex min-w-0 flex-1 flex-col">
+                  <Text className="text-sm font-bold text-[#5B3E31]">关注作者 · 立即加满</Text>
+                  <Text className="text-xs text-[#9C7A65]">
+                    {social.followAvailable
+                      ? `点击关注即送满格 ${MAX_ENERGY}⚡ 体力`
+                      : '已领取关注满体福利'}
+                  </Text>
+                </View>
+              </View>
+              <Button
+                size="sm"
+                className={
+                  social.followAvailable
+                    ? 'shrink-0 whitespace-nowrap rounded-lg bg-[#E89B4C] px-3 text-xs font-bold text-white'
+                    : 'shrink-0 whitespace-nowrap rounded-lg bg-[#E5D8C7] px-3 text-xs font-semibold text-[#9C7A65]'
+                }
+                onClick={() => {
+                  if (social.followAvailable) {
+                    props.onSocialRefill('follow');
+                  }
+                }}
+              >
+                {social.followAvailable ? '关注加满' : '已领完'}
+              </Button>
+            </View>
+
+            {/* 引导 2：分享好友加满体力 */}
+            <View className="flex flex-row items-center justify-between gap-2 rounded-xl border border-[#7CB798] bg-[#EEF9F2] p-3">
+              <View className="flex min-w-0 flex-1 flex-row items-center gap-2.5">
+                <View className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#D7EFE1]">
+                  <Gift size={18} color="#3B7D5D" strokeWidth={2.2} />
+                </View>
+                <View className="flex min-w-0 flex-1 flex-col">
+                  <Text className="text-sm font-bold text-[#2F5C45]">分享好友 · 立即加满</Text>
+                  <Text className="text-xs text-[#4A8065]">
+                    今日剩余 {social.shareRemainingToday}/{social.shareMaxDaily} 次 · 满格 {MAX_ENERGY}⚡
+                  </Text>
+                </View>
+              </View>
+              {social.shareRemainingToday > 0 ? (
+                <Button
+                  size="sm"
+                  openType="share"
+                  className="shrink-0 whitespace-nowrap rounded-lg bg-[#68AF8D] px-3 text-xs font-bold text-white"
+                  onClick={() => props.onSocialRefill('share')}
+                >
+                  分享加满
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  className="shrink-0 whitespace-nowrap rounded-lg bg-[#E5D8C7] px-3 text-xs font-semibold text-[#9C7A65]"
+                  onClick={onClose}
+                >
+                  明日再来
+                </Button>
+              )}
+            </View>
+          </View>
+
+          <View className="mt-3.5 flex flex-row items-center justify-between border-t border-[#EFE1CD] pt-3">
+            <View
+              className="rounded-lg bg-[#FFF3DE] px-3 py-1.5"
+              onClick={props.onOpenSupply}
+            >
+              <Text className="text-xs font-bold text-[#8F4F1C]">去补给站领定时体力</Text>
+            </View>
+            <View className="px-2 py-1.5" onClick={onClose}>
+              <Text className="text-xs text-[#9C7A65]">先歇会（2分+1⚡）</Text>
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   if (modal === 'rename') {
     return (

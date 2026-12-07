@@ -74,10 +74,59 @@ export function setKeepScreenOnSafe(keepScreenOn: boolean): void {
   }
 }
 
-export function showToastSafe(title: string, icon: 'none' | 'success' = 'none'): void {
+export type ToastTone = 'info' | 'success' | 'warn';
+
+export interface ToastPayload {
+  id: number;
+  title: string;
+  tone: ToastTone;
+  duration: number;
+}
+
+type ToastListener = (payload: ToastPayload) => void;
+
+const toastListeners = new Set<ToastListener>();
+let toastSeq = 0;
+
+export function subscribeToast(listener: ToastListener): () => void {
+  toastListeners.add(listener);
+  return () => {
+    toastListeners.delete(listener);
+  };
+}
+
+function inferToastTone(title: string, icon: 'none' | 'success' | 'warn'): ToastTone {
+  if (icon === 'success') return 'success';
+  if (icon === 'warn') return 'warn';
+  if (/不足|无法|不可|满啦|不能为空|冷却中|锁链|蛛网|取消|失败|最多|未开放|尚未就绪|还需要/.test(title)) {
+    return 'warn';
+  }
+  return 'info';
+}
+
+export function showToastSafe(title: string, icon: 'none' | 'success' | 'warn' = 'none'): void {
+  const text = String(title || '').trim();
+  if (!text) return;
+  if (toastListeners.size > 0) {
+    const payload: ToastPayload = {
+      id: ++toastSeq,
+      title: text,
+      tone: inferToastTone(text, icon),
+      duration: text.length > 16 ? 2100 : 1600,
+    };
+    toastListeners.forEach((fn) => {
+      try {
+        fn(payload);
+      } catch {
+        // 忽略单个订阅者异常
+      }
+    });
+    return;
+  }
   try {
     if (typeof Taro.showToast === 'function') {
-      void Promise.resolve(Taro.showToast({ title, icon, duration: 1800 })).catch(() => undefined);
+      const nativeIcon = icon === 'success' ? 'success' : 'none';
+      void Promise.resolve(Taro.showToast({ title: text, icon: nativeIcon, duration: 1800 })).catch(() => undefined);
     }
   } catch {
     // 静默降级

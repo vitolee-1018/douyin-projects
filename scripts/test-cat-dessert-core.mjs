@@ -75,7 +75,7 @@ test('3. 15s Fever triggers at 100% and makes generator taps free of energy', ()
   const now = 1795700000000;
   const s = core.createInitialState(now);
   s.en = 10;
-  s.feverMeter = 85;
+  s.feverMeter = 90;
   const pet = core.petCat(s, 1, now);
   assert.equal(pet.ok, true);
   assert.equal(pet.feverTriggered, true);
@@ -91,14 +91,14 @@ test('3. 15s Fever triggers at 100% and makes generator taps free of energy', ()
 test('4. Offline energy regen clamps clock rollback and preserves remainder ms', () => {
   const t0 = 1795700000000;
   const s = core.createInitialState(t0);
-  s.en = 50;
+  s.en = 30;
   s.enTs = t0;
 
   core.tickTime(s, t0 - 3600000);
-  assert.equal(s.en, 50);
+  assert.equal(s.en, 30);
 
   core.tickTime(s, t0 + 21 * 60000);
-  assert.equal(s.en, 60);
+  assert.equal(s.en, 40);
   assert.equal(s.enTs, t0 + 20 * 60000);
 });
 
@@ -253,16 +253,16 @@ test('10. 5-order streak chest and 6-order VIP rush order work cleanly', () => {
 test('11. Timed energy supply (Beijing meal slots + 30-min box) works cleanly', () => {
   const tAfternoon = Date.UTC(2026, 10, 28, 6, 0, 0);
   const s = core.createInitialState(tAfternoon);
-  s.en = 50;
+  s.en = 30;
 
   const box = core.claimTimedSupply(s, tAfternoon);
   assert.equal(box.ok, true);
-  assert.equal(s.en, 65);
+  assert.equal(s.en, 38);
   assert.equal(core.claimTimedSupply(s, tAfternoon + 60000).ok, false);
 
   const meal = core.claimMealSupply(s, 'afternoon', tAfternoon);
   assert.equal(meal.ok, true);
-  assert.equal(s.en, 95);
+  assert.equal(s.en, 53);
   assert.equal(core.claimMealSupply(s, 'afternoon', tAfternoon + 1000).ok, false);
 });
 
@@ -317,7 +317,7 @@ test('13. Card-face daily demo config and landing handoff welcome bonus are idem
   );
   assert.equal(r1.applied, true);
   assert.equal(s.star, demo.rewardStar);
-  assert.equal(s.en, 100 + demo.rewardEnergy);
+  assert.equal(s.en, core.INITIAL_ENERGY + demo.rewardEnergy);
   // Original domino tutorial A1 pair at R3C2/R3C3 remains intact!
   assert.equal(s.board[core.idxOf(3, 2)]?.id, 'A1');
   assert.equal(s.board[core.idxOf(3, 3)]?.id, 'A1');
@@ -339,6 +339,36 @@ test('13. Card-face daily demo config and landing handoff welcome bonus are idem
   );
   assert.equal(r2.applied, false);
   assert.equal(r2.reason, 'already_claimed');
+});
+
+test('14. Anti-inflation limits (Dex/early Ach = 0 energy) and Follow/Share full energy refill work cleanly', () => {
+  const t0 = Date.UTC(2026, 11, 7, 4, 0, 0);
+  const s = core.createInitialState(t0);
+  assert.equal(s.en, core.INITIAL_ENERGY);
+  assert.equal(core.getDexDiscoveryReward('A1').energy, 0);
+  assert.equal(core.getDexDiscoveryReward('A4').energy, 0);
+  assert.equal(core.getDexDiscoveryReward('A6').energy, 5);
+
+  s.mrgSum = 10;
+  const ach = core.claimAchievement(s, 'mrg_10');
+  assert.equal(ach.ok, true);
+  assert.equal(ach.energy, 0);
+
+  s.en = 0;
+  const f1 = core.claimSocialEnergyRefill(s, 'follow', t0);
+  assert.equal(f1.ok, true);
+  assert.equal(s.en, core.MAX_ENERGY);
+  assert.equal(core.claimSocialEnergyRefill(s, 'follow', t0 + 1000).ok, false);
+
+  s.en = 0;
+  for (let i = 0; i < core.MAX_DAILY_SHARE_REFILLS; i += 1) {
+    s.en = 0;
+    const sr = core.claimSocialEnergyRefill(s, 'share', t0 + i * 1000);
+    assert.equal(sr.ok, true);
+    assert.equal(s.en, core.MAX_ENERGY);
+  }
+  s.en = 0;
+  assert.equal(core.claimSocialEnergyRefill(s, 'share', t0 + 10000).ok, false);
 });
 
 let passed = 0;

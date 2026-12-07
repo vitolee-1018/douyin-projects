@@ -43,6 +43,7 @@ import {
   claimCatTea,
   claimDexReward,
   claimMealSupply,
+  claimSocialEnergyRefill,
   claimTimedSupply,
   consumeItem,
   deliverDailyDish,
@@ -579,7 +580,7 @@ export default function IndexPage() {
         triggerCellShake(idx, 300);
         if (res.reason === 'no_energy') {
           pulseControl('supply');
-          showToastSafe('体力不足啦，点「补给」或摸摸猫咪回体~', 'warn');
+          setModal('noEnergy');
         } else if (res.reason === 'board_full') {
           pulseControl('fridge');
           showToastSafe('棋盘摆满啦，可存进「冰箱」或出售腾位~', 'warn');
@@ -638,8 +639,8 @@ export default function IndexPage() {
           flashShopBark('咔嚓！相邻蛛网扫开啦，白嫖新甜品！');
         }
         if (res.feverTriggered) {
-          flashShopBark('猫猫踩奶时间开启！15 秒点机器 0 体力 + 双倍暴击！');
-          showToastSafe('猫猫踩奶 Fever 15s！', 'success');
+          flashShopBark('猫猫踩奶时间开启！10 秒点机器 0 体力 + 双倍暴击！');
+          showToastSafe('猫猫踩奶 Fever 10s！', 'success');
         } else if (res.newDex) {
           const def = ITEMS[res.resultId];
           flashShopBark(`解锁新甜品「${def?.name || res.resultId}」！快去图鉴领奖~`);
@@ -845,7 +846,7 @@ export default function IndexPage() {
         triggerHaptic('light');
         const cDef = CATS[hitCatId - 1];
         if (res.feverTriggered) {
-          flashShopBark(`${cDef?.name}开心踩奶！15 秒猫猫踩奶 Fever 开启！`);
+          flashShopBark(`${cDef?.name}开心踩奶！10 秒猫猫踩奶 Fever 开启！`);
         } else if (res.energyGain > 0) {
           flashShopBark(`${cDef?.name}：「${res.bark}」(+${res.energyGain}⚡)`);
         } else {
@@ -986,13 +987,23 @@ export default function IndexPage() {
             className={
               feverOn
                 ? 'flex flex-row items-center gap-1 rounded-full border border-[#F07C8C] bg-[#FFEDF1] px-2 py-0.5'
-                : 'flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2 py-0.5'
+                : s.en <= 10
+                  ? 'flex flex-row items-center gap-1 rounded-full border border-[#F07C8C] bg-[#FFF4F6] px-2 py-0.5'
+                  : 'flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2 py-0.5'
             }
+            onClick={() => {
+              if (!feverOn) setModal('noEnergy');
+            }}
           >
-            <Zap size={13} color={feverOn ? '#EB5E74' : '#E89B4C'} strokeWidth={2.4} />
+            <Zap size={13} color={feverOn || s.en <= 10 ? '#EB5E74' : '#E89B4C'} strokeWidth={2.4} />
             <Text className="text-xs font-bold text-[#5B3E31]">
-              {feverOn ? `踩奶 ${Math.max(1, Math.ceil((s.feverUntil - nowMs) / 1000))}s` : `${s.en}/${MAX_ENERGY}`}
+              {feverOn
+                ? `踩奶 ${Math.max(1, Math.ceil((s.feverUntil - nowMs) / 1000))}s`
+                : `${s.en}/${MAX_ENERGY}`}
             </Text>
+            {!feverOn && s.en < MAX_ENERGY ? (
+              <Text className="text-xs font-bold text-[#E89B4C]">+</Text>
+            ) : null}
           </View>
           <View className="flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2 py-0.5">
             <Star size={13} color="#E89B4C" strokeWidth={2.4} />
@@ -1074,14 +1085,14 @@ export default function IndexPage() {
               const r = claimCatTea(s, Date.now());
               if (r.ok) {
                 audioRef.current.play('order');
-                flashShopBark('蹭到一杯热乎猫猫下午茶，体力 +20⚡！');
+                flashShopBark('蹭到一杯热乎猫猫下午茶，体力 +10⚡！');
                 persistNow();
                 forceUiRefresh();
               }
             }}
           >
             <Zap size={12} color="#FFFFFF" />
-            <Text className="text-xs font-bold text-white">蹭猫猫茶 +20</Text>
+            <Text className="text-xs font-bold text-white">蹭猫猫茶 +10</Text>
           </View>
         ) : null}
 
@@ -1693,7 +1704,12 @@ export default function IndexPage() {
           const r = claimAchievement(s, achId);
           if (r.ok) {
             audioRef.current.play('unlock');
-            showToastSafe(`成就领奖 ★${r.star} +${r.energy}⚡！头衔：${r.shopTitle}`, 'success');
+            showToastSafe(
+              r.energy > 0
+                ? `成就领奖 ★${r.star} +${r.energy}⚡！头衔：${r.shopTitle}`
+                : `成就领奖 ★${r.star} +${r.coin}币！头衔：${r.shopTitle}`,
+              'success',
+            );
             syncRank(1, s.starSum);
             persistNow();
             forceUiRefresh();
@@ -1733,6 +1749,33 @@ export default function IndexPage() {
           forceUiRefresh();
           closeModal();
         }}
+        onSocialRefill={(kind) => {
+          if (s.en >= MAX_ENERGY) {
+            showToastSafe('当前体力已满，用完后再来加满更划算哦~');
+            return;
+          }
+          const r = claimSocialEnergyRefill(s, kind, Date.now());
+          if (r.ok) {
+            audioRef.current.play('unlock');
+            triggerHaptic('medium');
+            persistNow();
+            forceUiRefresh();
+            setModal(null);
+            showToastSafe(
+              kind === 'follow'
+                ? `感谢关注！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`
+                : `分享成功！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`,
+              'success',
+            );
+          } else {
+            audioRef.current.play('error');
+            showToastSafe(
+              kind === 'follow' ? '关注满体福利已领取过啦~' : '今日分享加满次数已用完，明天再来~',
+              'warn',
+            );
+          }
+        }}
+        onOpenSupply={() => setModal('supply')}
         onOpenPhoto={() => setPhotoOpen(true)}
         onReplayTutorial={() => {
           setTutStep(0);

@@ -282,6 +282,11 @@ export interface GameState {
   muted: boolean;
   /** 已领取卡面热身迎新礼的日期 key（防重复领取） */
   handoffClaimedDay: string;
+  /** 是否已领取「关注作者加满体力」 */
+  followRefillDone: boolean;
+  /** 「分享好友加满体力」统计日期与当日已领次数 */
+  shareRefillDay: string;
+  shareRefillCount: number;
 }
 
 export interface SerializedState {
@@ -325,6 +330,9 @@ export interface SerializedState {
   gs: 0 | 1;
   muted: 0 | 1;
   hcd?: string;
+  frd?: 0 | 1;
+  srd?: string;
+  src?: number;
 }
 
 /** 兴趣卡卡面 -> 落地页交接的热身合成状态 */

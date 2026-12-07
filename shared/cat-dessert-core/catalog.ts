@@ -72,9 +72,9 @@ export const ITEMS: Record<string, ItemDef> = {
   G2: { id: 'G2', chain: 'G', level: 1, maxLevel: 3, name: '奶油意式咖啡机', sellCoin: 0, starVal: 0, isGenerator: true, color: '#7CB798', accent: '#E8F7EE' },
 
   // 辅助链 E：回体奶瓶（点击使用，不可卖）
-  E1: { id: 'E1', chain: 'E', level: 1, maxLevel: 3, name: '小猫奶瓶', sellCoin: 0, starVal: 0, isConsumable: true, consumeType: 'energy', value: 10, next: 'E2', color: '#FFFDF8', accent: '#8CC5E8' },
-  E2: { id: 'E2', chain: 'E', level: 2, maxLevel: 3, name: '鲜奶壶', sellCoin: 0, starVal: 0, isConsumable: true, consumeType: 'energy', value: 25, next: 'E3', color: '#FFFDF8', accent: '#6DB1DE' },
-  E3: { id: 'E3', chain: 'E', level: 3, maxLevel: 3, name: '满格奶桶', sellCoin: 0, starVal: 0, isConsumable: true, consumeType: 'energy', value: 60, next: null, color: '#FFFDF8', accent: '#4C9ED4' },
+  E1: { id: 'E1', chain: 'E', level: 1, maxLevel: 3, name: '小猫奶瓶', sellCoin: 0, starVal: 0, isConsumable: true, consumeType: 'energy', value: 6, next: 'E2', color: '#FFFDF8', accent: '#8CC5E8' },
+  E2: { id: 'E2', chain: 'E', level: 2, maxLevel: 3, name: '鲜奶壶', sellCoin: 0, starVal: 0, isConsumable: true, consumeType: 'energy', value: 15, next: 'E3', color: '#FFFDF8', accent: '#6DB1DE' },
+  E3: { id: 'E3', chain: 'E', level: 3, maxLevel: 3, name: '满格奶桶', sellCoin: 0, starVal: 0, isConsumable: true, consumeType: 'energy', value: 35, next: null, color: '#FFFDF8', accent: '#4C9ED4' },
 
   // 辅助链 T：装潢星罐（点击使用，不可卖）
   T1: { id: 'T1', chain: 'T', level: 1, maxLevel: 3, name: '铜星糖', sellCoin: 0, starVal: 0, isConsumable: true, consumeType: 'star', value: 5, next: 'T2', color: '#F4C361', accent: '#FFF2C2' },
@@ -307,9 +307,9 @@ export const SHARE_TEMPLATES: ShareTemplateDef[] = [
 ];
 
 export const MEAL_SLOTS: MealSlotDef[] = [
-  { id: 'morning', name: '早安暖茶', startHour: 7, endHour: 12, energy: 30, giftItem: 'E1', desc: '07:00–11:59 领取 +30⚡ & 奶瓶' },
-  { id: 'afternoon', name: '午后甜点', startHour: 12, endHour: 18, energy: 30, giftItem: 'E1', desc: '12:00–17:59 领取 +30⚡ & 奶瓶' },
-  { id: 'evening', name: '晚安热奶', startHour: 18, endHour: 24, energy: 30, giftItem: 'E1', desc: '18:00–23:59 领取 +30⚡ & 奶瓶' },
+  { id: 'morning', name: '早安暖茶', startHour: 7, endHour: 12, energy: 15, giftItem: 'E1', desc: '07:00–11:59 领取 +15⚡ & 奶瓶' },
+  { id: 'afternoon', name: '午后甜点', startHour: 12, endHour: 18, energy: 15, giftItem: 'E1', desc: '12:00–17:59 领取 +15⚡ & 奶瓶' },
+  { id: 'evening', name: '晚安热奶', startHour: 18, endHour: 24, energy: 15, giftItem: 'E1', desc: '18:00–23:59 领取 +15⚡ & 奶瓶' },
 ];
 
 export const VIP_CUSTOMERS: VipCustomerDef[] = [
@@ -319,21 +319,21 @@ export const VIP_CUSTOMERS: VipCustomerDef[] = [
 ];
 
 export const ACHIEVEMENTS: AchievementDef[] = [
-  { id: 'mrg_10', title: '初次揉面', desc: '累计完成 10 次合成', metric: 'mrgSum', target: 10, star: 6, energy: 10, coin: 12 },
-  { id: 'mrg_50', title: '合成小能手', desc: '累计完成 50 次合成', metric: 'mrgSum', target: 50, star: 12, energy: 20, coin: 22 },
-  { id: 'mrg_150', title: '法式烘焙大师', desc: '累计完成 150 次合成', metric: 'mrgSum', target: 150, star: 22, energy: 30, coin: 40 },
-  { id: 'web_5', title: '扫除蛛网', desc: '解开 5 格薄尘蛛网或挂锁', metric: 'webBrokenSum', target: 5, star: 6, energy: 10, coin: 15 },
-  { id: 'web_14', title: '焕然一新', desc: '解开全部 14 格初始封锁', metric: 'webBrokenSum', target: 14, star: 18, energy: 25, coin: 35 },
-  { id: 'ord_3', title: '开张大吉', desc: '累计交付 3 笔顾客订单', metric: 'ordSum', target: 3, star: 6, energy: 10, coin: 12 },
-  { id: 'ord_15', title: '人气小店', desc: '累计交付 15 笔顾客订单', metric: 'ordSum', target: 15, star: 14, energy: 20, coin: 28 },
-  { id: 'ord_40', title: '排队网红店', desc: '累计交付 40 笔顾客订单', metric: 'ordSum', target: 40, star: 26, energy: 35, coin: 55 },
-  { id: 'ren_1', title: '首处翻新', desc: '完成 1 次店铺装潢升级', metric: 'areaProg', target: 1, star: 8, energy: 15, coin: 18 },
-  { id: 'ren_5', title: '奶油装修控', desc: '完成 5 次店铺装潢升级', metric: 'areaProg', target: 5, star: 18, energy: 25, coin: 38 },
-  { id: 'ren_10', title: '星空盛典开业', desc: '全部 5 大区域升至满级', metric: 'areaProg', target: 10, star: 40, energy: 50, coin: 80 },
-  { id: 'cat_3', title: '猫猫收留所', desc: '收留 3 只流浪猫店员', metric: 'catCount', target: 3, star: 12, energy: 20, coin: 25 },
-  { id: 'cat_6', title: '满屋呼噜声', desc: '集齐全部 6 只猫猫店员', metric: 'catCount', target: 6, star: 30, energy: 40, coin: 65 },
-  { id: 'fever_1', title: '踩奶狂欢', desc: '触发 1 次猫猫踩奶时间', metric: 'feverSum', target: 1, star: 8, energy: 15, coin: 18 },
-  { id: 'dex_10', title: '半壁甜品图鉴', desc: '解锁 10 款法式甜品图鉴', metric: 'dexCount', target: 10, star: 16, energy: 25, coin: 32 },
+  { id: 'mrg_10', title: '初次揉面', desc: '累计完成 10 次合成', metric: 'mrgSum', target: 10, star: 6, energy: 0, coin: 12 },
+  { id: 'mrg_50', title: '合成小能手', desc: '累计完成 50 次合成', metric: 'mrgSum', target: 50, star: 12, energy: 5, coin: 22 },
+  { id: 'mrg_150', title: '法式烘焙大师', desc: '累计完成 150 次合成', metric: 'mrgSum', target: 150, star: 22, energy: 10, coin: 40 },
+  { id: 'web_5', title: '扫除蛛网', desc: '解开 5 格薄尘蛛网或挂锁', metric: 'webBrokenSum', target: 5, star: 6, energy: 0, coin: 15 },
+  { id: 'web_14', title: '焕然一新', desc: '解开全部 14 格初始封锁', metric: 'webBrokenSum', target: 14, star: 18, energy: 5, coin: 35 },
+  { id: 'ord_3', title: '开张大吉', desc: '累计交付 3 笔顾客订单', metric: 'ordSum', target: 3, star: 6, energy: 0, coin: 12 },
+  { id: 'ord_15', title: '人气小店', desc: '累计交付 15 笔顾客订单', metric: 'ordSum', target: 15, star: 14, energy: 5, coin: 28 },
+  { id: 'ord_40', title: '排队网红店', desc: '累计交付 40 笔顾客订单', metric: 'ordSum', target: 40, star: 26, energy: 10, coin: 55 },
+  { id: 'ren_1', title: '首处翻新', desc: '完成 1 次店铺装潢升级', metric: 'areaProg', target: 1, star: 8, energy: 0, coin: 18 },
+  { id: 'ren_5', title: '奶油装修控', desc: '完成 5 次店铺装潢升级', metric: 'areaProg', target: 5, star: 18, energy: 5, coin: 38 },
+  { id: 'ren_10', title: '星空盛典开业', desc: '全部 5 大区域升至满级', metric: 'areaProg', target: 10, star: 40, energy: 10, coin: 80 },
+  { id: 'cat_3', title: '猫猫收留所', desc: '收留 3 只流浪猫店员', metric: 'catCount', target: 3, star: 12, energy: 5, coin: 25 },
+  { id: 'cat_6', title: '满屋呼噜声', desc: '集齐全部 6 只猫猫店员', metric: 'catCount', target: 6, star: 30, energy: 10, coin: 65 },
+  { id: 'fever_1', title: '踩奶狂欢', desc: '触发 1 次猫猫踩奶时间', metric: 'feverSum', target: 1, star: 8, energy: 0, coin: 18 },
+  { id: 'dex_10', title: '半壁甜品图鉴', desc: '解锁 10 款法式甜品图鉴', metric: 'dexCount', target: 10, star: 16, energy: 5, coin: 32 },
 ];
 
 /** 店铺头衔（已清除原小红书专属称谓，保持温暖法式猫咖风格） */
@@ -395,16 +395,16 @@ export function getDailySpecialMenu(dateKey?: string): DailyMenu {
     stampLabel: formatDateBadge(key),
     reqs: [reqA, reqB, reqC],
     rewardStar: 55,
-    rewardEnergy: 25,
+    rewardEnergy: 12,
   };
 }
 
 export function getDexDiscoveryReward(itemId: string): { star: number; energy: number; coin: number } {
   const def = ITEMS[itemId];
-  if (!def) return { star: 3, energy: 0, coin: 8 };
-  if (def.commemorative || def.level >= 6) return { star: 12, energy: 20, coin: 24 };
-  if (def.level >= 4) return { star: 6, energy: 10, coin: 14 };
-  return { star: 3, energy: 0, coin: 8 };
+  if (!def) return { star: 2, energy: 0, coin: 6 };
+  if (def.commemorative || def.level >= 6) return { star: 10, energy: 5, coin: 20 };
+  if (def.level >= 4) return { star: 5, energy: 0, coin: 12 };
+  return { star: 2, energy: 0, coin: 6 };
 }
 
 export function getChainList(itemId: string): string[] {
@@ -461,7 +461,7 @@ export function getCardDailyDemoConfig(dateKey?: string): CardDailyDemoConfig {
       decoy: 'C1',
       bark1: '叮咚！面团变身金黄羊角可颂啦，再合两枚可颂吧~',
       bark2: '呼噜呼噜！刚出炉的焦糖蛋挞香晕我啦！',
-      quote: '蛋挞打满分！迎新礼 +20★ +15⚡ 已存入你的小店',
+      quote: '蛋挞打满分！迎新礼 +20★ +8⚡ 已存入你的小店',
     },
     {
       theme: '午后丝绒拿铁日',
@@ -472,7 +472,7 @@ export function getCardDailyDemoConfig(dateKey?: string): CardDailyDemoConfig {
       decoy: 'A1',
       bark1: '醇香意式浓缩萃好啦，两杯浓缩合出丝绒拿铁！',
       bark2: '奶泡拉出爱心啦，这杯拿铁太治愈了~',
-      quote: '奶泡竖起大拇指！迎新礼 +20★ +15⚡ 已存入你的小店',
+      quote: '奶泡竖起大拇指！迎新礼 +20★ +8⚡ 已存入你的小店',
     },
     {
       theme: '粉红草莓甜点日',
@@ -483,7 +483,7 @@ export function getCardDailyDemoConfig(dateKey?: string): CardDailyDemoConfig {
       decoy: 'B1',
       bark1: '酸甜草莓果酱熬好啦，快合出软糯雪媚娘吧！',
       bark2: '布丁肉垫盖章通过！今日招牌草莓雪媚娘大成功~',
-      quote: '布丁盖下肉垫章！迎新礼 +20★ +15⚡ 已存入你的小店',
+      quote: '布丁盖下肉垫章！迎新礼 +20★ +8⚡ 已存入你的小店',
     },
   ];
 
@@ -534,6 +534,6 @@ export function getCardDailyDemoConfig(dateKey?: string): CardDailyDemoConfig {
     finalItemName: lv3Def.name,
     resultQuote: p.quote,
     rewardStar: 20,
-    rewardEnergy: 15,
+    rewardEnergy: 8,
   };
 }
