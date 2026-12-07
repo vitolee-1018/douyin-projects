@@ -1290,11 +1290,6 @@ export function renderBoardCanvas(
   ctx.stroke();
 
   const feverOn = isFeverActive(state, nowMs);
-  const activeSrcIdx = ui.drag?.active ? ui.drag.fromIdx : ui.selectedIdx;
-  const activeSrcCell = activeSrcIdx >= 0 ? state.board[activeSrcIdx] : null;
-  const activeSrcId = activeSrcCell && activeSrcCell.lock === 0 && !activeSrcCell.bubbleUntil ? activeSrcCell.id : null;
-  const activeSrcDef = activeSrcId ? ITEMS[activeSrcId] : null;
-  const canMergeActive = Boolean(activeSrcDef && activeSrcDef.next);
 
   for (let i = 0; i < BOARD_SIZE; i += 1) {
     const rc = rcOf(i);
@@ -1307,14 +1302,6 @@ export function renderBoardCanvas(
 
     const cell = state.board[i];
     const isSelected = ui.selectedIdx === i;
-    const isHint = Boolean(ui.hintPair && (ui.hintPair[0] === i || ui.hintPair[1] === i));
-    const isMatchTarget =
-      canMergeActive &&
-      activeSrcIdx !== i &&
-      cell &&
-      cell.lock === 0 &&
-      !cell.bubbleUntil &&
-      cell.id === activeSrcId;
     const isGuideGen = Boolean(ui.highlightGenId && cell && cell.id === ui.highlightGenId);
 
     const shakeAnim = ui.shakeAnims?.[i];
@@ -1331,7 +1318,7 @@ export function renderBoardCanvas(
       ctx.stroke();
       ctx.fillStyle = 'rgba(232, 93, 117, 0.18)';
       ctx.fill();
-    } else if (isMatchTarget || isGuideGen) {
+    } else if (isGuideGen) {
       ctx.strokeStyle = '#E89B4C';
       ctx.lineWidth = 2.8;
       ctx.stroke();
@@ -1351,8 +1338,6 @@ export function renderBoardCanvas(
     if (anim && nowMs < anim.until) {
       const p = 1 - (anim.until - nowMs) / anim.dur;
       popScale = 1 + Math.sin(p * Math.PI) * 0.22;
-    } else if (isHint) {
-      popScale = 1 + Math.sin(timeSec * 5.5) * 0.06;
     }
 
     const spriteSize = (cellSize - 8) * popScale;
@@ -1488,9 +1473,12 @@ export function renderBoardCanvas(
   }
 
   // 拖拽浮影
-  if (ui.drag && ui.drag.active && activeSrcId) {
-    const gSize = cellSize * 1.12;
-    drawItemSprite(ctx, art, activeSrcId, ui.drag.x - gSize / 2, ui.drag.y - gSize / 2 - 8, gSize);
+  if (ui.drag && ui.drag.active) {
+    const dragCell = state.board[ui.drag.fromIdx];
+    if (dragCell && dragCell.lock === 0 && !dragCell.bubbleUntil) {
+      const gSize = cellSize * 1.12;
+      drawItemSprite(ctx, art, dragCell.id, ui.drag.x - gSize / 2, ui.drag.y - gSize / 2 - 8, gSize);
+    }
   }
 
   ctx.restore();

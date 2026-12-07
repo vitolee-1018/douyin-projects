@@ -49,7 +49,6 @@ import {
   deliverOrder,
   deliverVipOrder,
   findBoardIndicesForReq,
-  findMergeHint,
   getChainList,
   getCurrentShopTitle,
   getFridgeCapacity,
@@ -348,13 +347,6 @@ export default function IndexPage() {
       const timeSec = (now - startTimeRef.current) / 1000;
       const s = stateRef.current;
       const ui = uiRef.current;
-
-      // 5 秒无操作自动提示一对可合并项
-      if (!ui.drag && now - lastActionAtRef.current > 5000) {
-        const hint = findMergeHint(s.board);
-        ui.hintPair = hint;
-        if (hint) boardDirtyRef.current = true;
-      }
 
       // 橱窗 15 FPS 绘制
       if (shopCanvas.ctxRef.current && (forceShop || now - lastShopDrawAtRef.current >= 66)) {
@@ -1110,9 +1102,9 @@ export default function IndexPage() {
         ) : null}
       </View>
 
-      {/* 连单礼盒 + 补给 / 成就 / 今日品鉴快捷条 */}
+      {/* 连单礼盒 + 补给 / 成就快捷条（今日品鉴并入右侧订单卡，还原原版清爽排布） */}
       <View className="mx-3 mb-1.5 flex shrink-0 flex-row items-center justify-between gap-1.5">
-        <View className="flex flex-row items-center gap-1 rounded-full bg-[#FFF3DE] px-2.5 py-1">
+        <View className="flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFF3DE] px-2.5 py-0.5">
           <Gift size={12} color="#C76E24" />
           <Text className="text-xs font-bold text-[#8F4F1C]">连单礼盒 {s.orderStreak}/5</Text>
         </View>
@@ -1121,8 +1113,8 @@ export default function IndexPage() {
           <View
             className={
               highlightControl === 'supply'
-                ? 'relative flex flex-row items-center gap-1 rounded-full border-2 border-[#F07C8C] bg-[#FFEDF1] px-2.5 py-1 shadow-sm'
-                : 'relative flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2.5 py-1'
+                ? 'relative flex flex-row items-center gap-1 rounded-full border-2 border-[#F07C8C] bg-[#FFEDF1] px-2.5 py-0.5 shadow-sm'
+                : 'relative flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2.5 py-0.5'
             }
             onClick={() => {
               setHighlightControl(null);
@@ -1134,21 +1126,12 @@ export default function IndexPage() {
             {dots.supply > 0 ? <View className="h-2 w-2 rounded-full bg-[#F07C8C]" /> : null}
           </View>
           <View
-            className="relative flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2.5 py-1"
+            className="relative flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2.5 py-0.5"
             onClick={() => setModal('ach')}
           >
             <Award size={12} color="#C76E24" />
             <Text className="text-xs font-bold text-[#5B3E31]">成就</Text>
             {dots.ach > 0 ? <View className="h-2 w-2 rounded-full bg-[#F07C8C]" /> : null}
-          </View>
-          <View
-            className="flex flex-row items-center gap-1 rounded-full border border-[#E89B4C] bg-[#FFF1D6] px-2.5 py-1"
-            onClick={() => setModal('daily')}
-          >
-            <Calendar size={12} color="#C76E24" />
-            <Text className="text-xs font-bold text-[#8F4F1C]">
-              {s.daily.done ? '品鉴已完' : '今日品鉴'}
-            </Text>
           </View>
         </View>
       </View>
@@ -1186,8 +1169,8 @@ export default function IndexPage() {
         </View>
       ) : null}
 
-      {/* 3 槽顾客订单栏（固定等高，杜绝换行错乱与棋盘跳动） */}
-      <View className="mx-3 mb-1.5 grid shrink-0 grid-cols-3 gap-1.5">
+      {/* 3 槽订单 + 右侧今日品鉴卡（还原原版紧凑单行排版，双品横排不换行、不占高度） */}
+      <View className="mx-3 mb-1.5 flex shrink-0 flex-row items-stretch gap-1.5">
         {s.orders.map((order) => {
           const matched = Boolean(findBoardIndicesForReq(s.board, order.req));
           const isDual = order.req.length > 1;
@@ -1196,8 +1179,8 @@ export default function IndexPage() {
               key={order.id}
               className={
                 matched
-                  ? 'flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border-2 border-[#7CB798] bg-[#EEF9F2] p-1.5'
-                  : 'flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border-2 border-[#EFE0CC] bg-[#FFFBF4] p-1.5'
+                  ? 'flex min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-xl border border-[#7CB798] bg-[#EEF9F2] px-1.5 py-1'
+                  : 'flex min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-xl border border-[#E5D3BC] bg-[#FFFBF4] px-1.5 py-1'
               }
               onClick={() => {
                 if (matched) {
@@ -1226,7 +1209,7 @@ export default function IndexPage() {
                 }
               }}
             >
-              <View className="flex h-4 shrink-0 flex-row items-center justify-between gap-1 overflow-hidden">
+              <View className="flex h-4 shrink-0 flex-row items-center justify-between gap-0.5 overflow-hidden">
                 <Text className="min-w-0 flex-1 truncate whitespace-nowrap text-xs font-bold leading-none text-[#7E5E4B]">
                   {order.customer}
                 </Text>
@@ -1252,7 +1235,7 @@ export default function IndexPage() {
                 ) : null}
               </View>
 
-              <View className="my-1 flex h-[44px] shrink-0 flex-col justify-center gap-1 overflow-hidden">
+              <View className="my-1 flex h-6 shrink-0 flex-row flex-nowrap items-center gap-1 overflow-hidden">
                 {order.req.map((reqId, j) => {
                   const def = ITEMS[reqId];
                   const hasOne = Boolean(findBoardIndicesForReq(s.board, [reqId]));
@@ -1262,9 +1245,9 @@ export default function IndexPage() {
                   return (
                     <View
                       key={`${reqId}-${j}`}
-                      className={`flex w-full min-w-0 flex-row items-center gap-1 overflow-hidden rounded-md px-1 ${
-                        isDual ? 'h-5' : 'h-6'
-                      } ${hasOne ? 'bg-[#7CB798]' : 'bg-[#F6EBDC]'}`}
+                      className={`flex h-6 min-w-0 flex-1 flex-row items-center overflow-hidden rounded-md ${
+                        isDual ? 'gap-0.5 px-0.5' : 'gap-1 px-1'
+                      } ${hasOne ? 'bg-[#D7EFE1]' : 'bg-[#F6EBDC]'}`}
                     >
                       {iconUrl ? (
                         <Image src={iconUrl} mode="aspectFit" className="h-3.5 w-3.5 shrink-0" />
@@ -1287,7 +1270,7 @@ export default function IndexPage() {
                       <Text
                         className={
                           hasOne
-                            ? 'min-w-0 flex-1 truncate whitespace-nowrap text-xs font-bold leading-none text-white'
+                            ? 'min-w-0 flex-1 truncate whitespace-nowrap text-xs font-bold leading-none text-[#2B6B4F]'
                             : 'min-w-0 flex-1 truncate whitespace-nowrap text-xs font-semibold leading-none text-[#5B3E31]'
                         }
                       >
@@ -1298,12 +1281,12 @@ export default function IndexPage() {
                 })}
               </View>
 
-              <View className="flex h-5 shrink-0 flex-row items-center justify-between gap-1 overflow-hidden">
+              <View className="flex h-4 shrink-0 flex-row items-center justify-between gap-1 overflow-hidden">
                 <Text className="min-w-0 truncate whitespace-nowrap text-xs font-bold leading-none text-[#C76E24]">
-                  ★{order.star}+{order.en}⚡
+                  {matched ? `★${order.star}` : `★${order.star} ⚡+${order.en}`}
                 </Text>
                 {matched ? (
-                  <View className="flex h-5 shrink-0 items-center justify-center rounded-md bg-[#5F9E7E] px-1.5">
+                  <View className="flex h-4 shrink-0 items-center justify-center rounded-full bg-[#68AF8D] px-1.5">
                     <Text className="whitespace-nowrap text-xs font-bold leading-none text-white">
                       交付
                     </Text>
@@ -1313,6 +1296,24 @@ export default function IndexPage() {
             </View>
           );
         })}
+
+        {/* 右侧第 4 格：今日品鉴入口卡 */}
+        <View
+          className={`flex shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border border-[#E89B4C] bg-[#FFF8EB] px-1 py-1 ${
+            isCompactScreen ? 'w-[56px]' : 'w-[66px]'
+          }`}
+          onClick={() => setModal('daily')}
+        >
+          <Text className="whitespace-nowrap text-xs font-bold leading-none text-[#8F4F1C]">
+            今日品鉴
+          </Text>
+          <View className="flex flex-row items-center gap-0.5">
+            <Calendar size={11} color="#C76E24" />
+            <Text className="whitespace-nowrap text-xs font-semibold leading-none text-[#9C7A65]">
+              {s.daily.done ? '已完' : `${s.daily.delivered.filter(Boolean).length}/3`}
+            </Text>
+          </View>
+        </View>
       </View>
 
       {/* 下半屏：完整 6×7 Merge-2 棋盘 Canvas */}
