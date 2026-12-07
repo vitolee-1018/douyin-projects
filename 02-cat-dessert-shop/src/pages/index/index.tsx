@@ -91,6 +91,7 @@ import {
   createBakeryAudioPlayer,
   enableShareMenuSafe,
   fetchRankBoard,
+  followAwemeUserSafe,
   loadGameState,
   parseCardHandoff,
   saveGameState,
@@ -158,6 +159,7 @@ export default function IndexPage() {
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tickIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const rankReqIdRef = useRef(0);
+  const socialRefillBusyRef = useRef(false);
 
   const boardMetricsRef = useRef<BoardLayoutMetrics | null>(null);
   const paintFrameNowRef = useRef<(forceShop?: boolean, forceBoard?: boolean) => void>(() => {});
@@ -1749,30 +1751,45 @@ export default function IndexPage() {
           forceUiRefresh();
           closeModal();
         }}
-        onSocialRefill={(kind) => {
+        onSocialRefill={async (kind) => {
           if (s.en >= MAX_ENERGY) {
             showToastSafe('当前体力已满，用完后再来加满更划算哦~');
             return;
           }
-          const r = claimSocialEnergyRefill(s, kind, Date.now());
-          if (r.ok) {
-            audioRef.current.play('unlock');
-            triggerHaptic('medium');
-            persistNow();
-            forceUiRefresh();
-            setModal(null);
-            showToastSafe(
-              kind === 'follow'
-                ? `感谢关注！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`
-                : `分享成功！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`,
-              'success',
-            );
-          } else {
-            audioRef.current.play('error');
-            showToastSafe(
-              kind === 'follow' ? '关注满体福利已领取过啦~' : '今日分享加满次数已用完，明天再来~',
-              'warn',
-            );
+          if (socialRefillBusyRef.current) return;
+          socialRefillBusyRef.current = true;
+          try {
+            let degradedFollow = false;
+            if (kind === 'follow') {
+              const attempt = await followAwemeUserSafe();
+              degradedFollow = attempt.status === 'unavailable';
+            }
+            const r = claimSocialEnergyRefill(s, kind, Date.now());
+            if (r.ok) {
+              audioRef.current.play('unlock');
+              triggerHaptic('medium');
+              persistNow();
+              forceUiRefresh();
+              setModal(null);
+              if (kind === 'follow') {
+                showToastSafe(
+                  degradedFollow
+                    ? `点左上角「关注」支持小店，已先加满至 ${r.energy}/${MAX_ENERGY}⚡`
+                    : `感谢关注！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`,
+                  'success',
+                );
+              } else {
+                showToastSafe(`分享成功！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`, 'success');
+              }
+            } else {
+              audioRef.current.play('error');
+              showToastSafe(
+                kind === 'follow' ? '关注满体福利已领取过啦~' : '今日分享加满次数已用完，明天再来~',
+                'warn',
+              );
+            }
+          } finally {
+            socialRefillBusyRef.current = false;
           }
         }}
         onOpenSupply={() => setModal('supply')}

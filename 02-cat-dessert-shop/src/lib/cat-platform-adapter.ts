@@ -85,7 +85,7 @@ export function parseCardHandoff(query?: Record<string, unknown>): CardHandoffPa
     const dateKey = typeof query.date === 'string' ? decodeURIComponent(query.date) : '';
     const steps = Math.max(1, Math.min(2, Number(query.steps) || 2));
     const bonusStar = Math.max(5, Math.min(30, Number(query.star) || 20));
-    const bonusEnergy = Math.max(5, Math.min(30, Number(query.en) || 15));
+    const bonusEnergy = Math.max(3, Math.min(15, Number(query.en) || 8));
     const catId = Math.max(1, Math.min(6, Number(query.cat) || 1));
     if (item && dateKey) {
       removeStorageSafe(HANDOFF_STORAGE_KEY);
@@ -298,4 +298,65 @@ export async function savePolaroidCanvasToAlbum(
       });
     }
   }
+}
+
+export interface FollowAwemeAttemptResult {
+  status: 'ok' | 'cancel' | 'unavailable';
+  followed?: boolean;
+  errMsg?: string;
+}
+
+/**
+ * 尝试拉起抖音原生关注弹窗（followAwemeUser），未绑定抖音号或未开通权限时安全降级返回 unavailable。
+ */
+export async function followAwemeUserSafe(awemeId?: string): Promise<FollowAwemeAttemptResult> {
+  const runtime = Taro as typeof Taro & {
+    followAwemeUser?: (options: {
+      awemeId?: string;
+      success?: (res: { followed?: boolean; errMsg?: string }) => void;
+      fail?: (err: { errCode?: number; errNo?: number; errMsg?: string }) => void;
+    }) => void;
+  };
+  if (typeof runtime.followAwemeUser !== 'function') {
+    return { status: 'unavailable', errMsg: 'followAwemeUser not supported' };
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res: FollowAwemeAttemptResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      finish({ status: 'unavailable', errMsg: 'timeout' });
+    }, 4500);
+    try {
+      const opts: {
+        awemeId?: string;
+        success: (res: { followed?: boolean; errMsg?: string }) => void;
+        fail: (err: { errCode?: number; errNo?: number; errMsg?: string }) => void;
+      } = {
+        success: (res) => {
+          console.log('[cat-platform] followAwemeUser success', res);
+          finish({ status: 'ok', followed: Boolean(res?.followed), errMsg: res?.errMsg });
+        },
+        fail: (err) => {
+          console.warn('[cat-platform] followAwemeUser fail', err);
+          const msg = String(err?.errMsg || '');
+          const code = Number(err?.errCode || err?.errNo || 0);
+          if (code === 106595 || /cancel/i.test(msg)) {
+            finish({ status: 'cancel', errMsg: msg });
+          } else {
+            finish({ status: 'unavailable', errMsg: msg });
+          }
+        },
+      };
+      if (awemeId) opts.awemeId = awemeId;
+      runtime.followAwemeUser!(opts);
+    } catch (err: any) {
+      console.warn('[cat-platform] followAwemeUser throw', err);
+      finish({ status: 'unavailable', errMsg: String(err?.message || err) });
+    }
+  });
 }
