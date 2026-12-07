@@ -128,11 +128,111 @@
 
 ---
 
+### 坑 09：自定义 Hook 每次渲染返回新对象导致 `useEffect` 反复销毁帧循环与音频播放器（点击即卡死）`[通用经验][已验证实践]`
+- **问题场景**：《猫猫甜品屋》落地页引入 `useFrameScheduler()` 与 `useCanvas2D()` 驱动双 Canvas 棋盘与橱窗动画（参考提交 `7348c1f`）。
+- **现象**：用户进游戏点击 1 次棋盘（或 1 秒倒计时触发首次 `setState` 重渲染）后，整个棋盘彻底无响应、动画冻结、音频静音。
+- **根因**：`useFrameScheduler()` 与 `useCanvas2D()` 在函数体末尾直接 `return { scheduleNextFrame, suspend, resume, ... }` 返回了全新的对象字面量；业务页 `useEffect(..., [frameScheduler])` 依赖该对象引用，导致**任意一次 React 重渲染都会触发上一轮 `useEffect` 的 cleanup**，直接执行了 `frameScheduler.suspend()` 与 `audioPlayer.destroy()`。
+- **解决方案**：在 `useFrameScheduler()` 和 `useCanvas2D()` 中使用 `useMemo` 稳定返回句柄对象引用，确保内部所有方法均为稳定 `useCallback` 且返回对象引用只在真正需要重建时变化。
+- **通用经验**：凡是会被下游放入 `useEffect` 依赖数组（尤其是带销毁清理副作用的 `useEffect`）的自定义 Hook 返回对象，**必须用 `useMemo` 稳定引用**，否则任何无关状态更新都会引发灾难性“反复卸载/销毁”。
+- **预防措施**：将“自定义 Hook 返回控制器对象必须 `useMemo`”写入 [08-checklists-and-templates.md](./08-checklists-and-templates.md) 通用工程红线。
+
+---
+
+### 坑 10：Taro / 抖音 Canvas 触摸坐标系混淆与动态布局偏移 `[平台特有 · 抖音兴趣卡/小程序][已验证实践]`
+- **问题场景**：6×7 棋盘 Canvas 同时承接点击合成、拖拽合成与动态横幅显隐（底部 5 Tab ↔ 物品操作条、VIP 横幅、好友串门横幅切换；参考提交 `7348c1f`、`1dcb93a`）。
+- **现象**：真机/预览中点击棋盘 A 格却选中 B 格或完全落空；桌面浏览器预览点击 Canvas 毫无反应；横幅弹出后拖拽物品偏离手指位置。
+- **根因**：
+  1. 抖音/小程序 `<Canvas>` 的 `touch.x / touch.y` 本身已经是**相对 Canvas 左上角的局部坐标**，原 `pointer.ts` 把它当成了 `clientX/clientY` 又减了一次 `rect.left / rect.top`，造成整体大幅错位；
+  2. 桌面预览环境下鼠标点击触发 `onClick` 而不一定触发完整 `onTouchStart/End`，且 `<Canvas>` 未绑定防抖 `onClick` 兜底；
+  3. 底部操作条高度未锁定 + 横幅显隐改变 Canvas 位置与高度后，`useCanvas2D` 仍使用初始化时缓存的旧 `canvasRectRef`。
+- **解决方案**：
+  1. 重构 `getCanvasLocalPoint()`，显式区分局部坐标（`x/y`）与视口坐标（`clientX/clientY` / `pageX/pageY`），只对视口坐标减去 `rect.left/top`；
+  2. 为 Canvas 补充防抖 `onClick` 与 `onTouchCancel` 清理；
+  3. 为 `useCanvas2D` 增加无闪烁 `refreshLayout()` 方法，并在底部操作区锁定固定高度（常规 `h-20` / 小屏 `h-16`），横幅或浮层状态变化时自动重测同步。
+- **通用经验**：Canvas 交互必须把“坐标系来源判定”收口到唯一纯函数，并把所有会导致 Canvas 几何位置变化的布局切换绑定到统一的 `refreshLayout`；能用固定高度避免跳动的区域绝不放任高度抖动。
+- **预防措施**：新 Canvas 互动项目直接复用 `src/lib/pointer.ts` 与 `useCanvas2D.refreshLayout`，发版前必须做“横幅显隐前后 + 小屏（320×568）”点击命中实测。
+
+---
+
+### 坑 11：原生 `Taro.showToast` 居中大黑框遮挡主画面 & 多层弹窗 `z-index` 冲突 `[平台特有 · 抖音兴趣卡/小程序][已验证实践]`
+- **问题场景**：全游戏 46 处操作提示使用 `Taro.showToast`，以及全屏拍照模式（`z-50`）内点击「改店名」呼出 `GameModals`（原 `z-40`）（参考提交 `1dcb93a`、`32b24f8`）。
+- **现象**：
+  1. 每次切猫咪姿态、点锁链格或换单，屏幕正中央都会砸出一个厚重的半透明黑色方块，直接糊在 6×7 棋盘和 3:4 拍立得照片正中，极度破坏奶油法式绘本氛围；
+  2. 拍照页点击「改店名」后弹窗被拍照层完全盖住，玩家以为按钮失效。
+- **根因**：直接把系统原生 Toast 当成高频游戏内反馈手段，缺乏统一的全局层级（z-index）规划。
+- **解决方案**：
+  1. 在 `shared/api/dy-microapp-bridge.ts` 增加 `subscribeToast` 事件总线，用固定在导航栏下方、完全透传点击（`pointer-events-none`）、三态配色（薄荷绿/奶油焦糖/草莓粉）的 `<FloatingToast />`（`z-[80]`）统一接管全部 46 处提示；
+  2. 明确全站层级阶梯：主界面 `< 全屏拍照层 z-50 < 业务弹窗与输入框 z-[60] < 轻提示胶囊 z-[80]`，改店名弹窗改为居中布局并预留底部键盘避让（`pb-20` + `adjustPosition`）。
+- **通用经验**：休闲游戏的高频反馈必须使用与画风一致、非阻塞、可透传点击的轻提示组件；任何项目只要有 ≥ 2 层全屏/弹窗组件，必须在设计期写死统一 `z-index` 分层表。
+- **预防措施**：新项目直接挂载 `<FloatingToast />` 并复用 `shared/api/dy-microapp-bridge.ts` 的 `subscribeToast` 总线。
+
+---
+
+### 坑 12：多列订单卡使用 `flex-wrap` 导致双品换行错乱、高阶缺图与纵高挤占主棋盘 `[通用经验][已验证实践]`
+- **问题场景**：落地页顶部 3 槽顾客订单栏在出现双品订单（如 `焦糖蛋挞 + 焦糖玛奇朵`）与高阶甜品（如 `苹果派`）时（参考提交 `fd565d9`、`5a5c3a4`）。
+- **现象**：双品订单横向 `flex-wrap` 折成两行，且用 `slice(0, 3)` 截出「焦糖蛋 / 焦糖玛」残词；高阶甜品因未单独上传 PNG 导致缺少图标；后续改为固定双行纵排又导致订单区增高至 100px 挤占棋盘空间。
+- **根因**：未把“参考成功布局的垂直预算”与“单行横向 `flex-nowrap` 约束”结合；且只为卡面 9 款低阶图准备了单图 URL，忽略了水彩图集 `sprites.webp` 本身就能精裁出全量 28 款甜品图标。
+- **解决方案**：
+  1. 回归紧凑四列单行布局（3 槽订单 + 右侧独立「今日品鉴」卡，整体仅约 70px 高），双品订单在 `h-6` 单行内 `flex-row flex-nowrap` 左右并排、`min-w-0 truncate` 杜绝折行；
+  2. 可交付时底栏切换为 `★分 + 绿色「交付」胶囊`（省略体力项避免拥挤），未交付显示 `★分 ⚡+体`；
+  3. 对无独立单图的高阶甜品，利用 `WATERCOLOR_SPRITE_SLOT` 从 `sprites.webp` 按像素坐标精裁 `14×14` 缩略图，全量 19 款甜品 100% 带水彩图标。
+- **通用经验**：一镜无滚动小游戏中，辅助信息条的每一像素纵高都要向主玩法区负责；多列紧凑卡片一律用 `min-w-0 + flex-nowrap + truncate` 防折行，严禁用暴力 `slice(0, 3)` 截断中文词。
+- **预防措施**：将“多列紧凑卡片禁 `flex-wrap` 与纵高预算核验”加入视觉检查清单。
+
+---
+
+### 坑 13：过度“贴心”的自动高亮提示与前期体力膨胀反而削弱核心乐趣与留存 `[通用经验][已验证实践]`
+- **问题场景**：实机体验《猫猫甜品屋》核心合成循环与前 5 分钟数值节奏（参考提交 `5a5c3a4`、`e65d8eb`）。
+- **现象**：
+  1. 选中甜品时棋盘自动用橙框亮出所有同款（`isMatchTarget`），且 5 秒不操作自动呼吸标出配对（`hintPair`），玩家根本不需要“找相同”，核心合成乐趣与难度大幅缩水；
+  2. 开局 100 体力 + 图鉴/成就/订单/三餐/定时盒/Fever 狂送 300+ 体力，前 10 分钟体力永远处于溢出用不完的状态，导致游戏寿命过短且无法自然触发关注/分享回流引导。
+- **根因**：迁移开发时只关注“别让玩家卡住”，无节制叠加了辅助高亮和免费体力水龙头，未按“3 分钟首轮耗尽 → 社交回满/定时回店”的休闲游戏节奏建模。
+- **解决方案**：
+  1. 彻底移除 `isMatchTarget` 同款自动高亮与 5 秒闲置 `hintPair` 自动提示，仅保留选中格自身粉框与玩家主动点击未完成订单时的机器路线指引；
+  2. 全面收紧数值：上限调至 `60`（开局 `50`）、图鉴 Lv.1–5 与前期 5 项成就改为 `0⚡`（聚焦星星/金币/头衔）、阶梯下调订单返体/Fever（10s）/三餐/定时盒/奶瓶/摸猫体力；
+  3. 体力归零时自动弹出「体力用完啦 · 关注作者（1 次）/ 分享好友（每日 3 次）一键加满至 60/60⚡」弹窗，并在满体力时增加防误扣保护。
+- **通用经验**：休闲益智/二合游戏必须守住“适度寻找的乐趣”与“可触底的资源稀缺感”——太保姆化会杀死成就感，无限体力会杀死留存与传播钩子。
+- **预防措施**：新游戏在 MVP 验收阶段必须做一次“前 5 分钟资源收支总账核算”，确认核心消耗品能在 3~5 分钟内自然触底并接上正向回流闭环。
+
+---
+
+### 坑 14：跨 AppID 兴趣卡跳落地页参数边界 & 抖音原生关注能力权限分级降级 `[平台特有 · 抖音兴趣卡/小程序][已验证实践]`
+- **问题场景**：精简兴趣卡结果页重复 CTA，以及在没体力弹窗接入「关注作者加满体力」（参考提交 `1dcb93a`、`3f7ce4a`）。
+- **现象**：
+  1. 兴趣卡（`CardAppID`）与落地页（`AppID`）属于两个独立 AppID，宿主底部原生按钮跳转落地页时**不会携带卡面动态 query 参数**，如果照搬单 AppID 经验删掉卡内唯一跳转按钮，会导致真机端试玩迎新礼丢失；
+  2. 抖音官方 `followAwemeUser` / `checkFollowAwemeState` / `<aweme-user-card>` 均强依赖开发者后台绑定抖音号与白名单权限，未开通时直接调用会报 `106501` / `106505` / `156583` / `21104`。
+- **根因**：不同兴趣卡形态在跨 AppID 参数透传与平台白名单权限上存在硬边界。
+- **解决方案**：
+  1. 兴趣卡结果页保留唯一有效的卡内主按钮「领迎新礼进店」（走 `navigateToMiniProgram` + 1 秒防连点锁），将「再试一次」弱化至顶栏小胶囊，宿主底部按钮改为区分清晰的「直接进店」；
+  2. 封装 `followAwemeUserSafe()`：点击「关注加满」时先尝试拉起原生 `followAwemeUser`，已绑定单抖音号且有权限时直接弹出官方关注窗，未开通或超时（4.5s）时无缝降级为顶部轻提示引导「点左上角关注」并直接完成回满，绝不报错卡死。
+- **通用经验**：凡涉及跨端跳转与平台白名单能力，必须先核实真实端侧参数通道与错误码表，采取“优先尝试原生能力 + 失败零阻塞降级”的防御式封装。
+- **预防措施**：清理卡面按钮前先验证跨 AppID 奖励交接路径；接入受限开放能力必须先查 `.agents/skills/douyin-interest-card-capability/` 错误码并写超时兜底。
+
+---
+
+### 坑 15：Windows 开发环境 CLI / Git / ESM 陷阱与自动安装官方 Skill 误提交 PR `[通用经验 + 平台特有][已验证实践]`
+- **问题场景**：在 Windows PowerShell 5.1 下执行 `interest-card-cli`、Node 单测、共享脚本同步与 GitHub PR 提交（参考提交 `357d90c`、`e723c5e`、`e65d8eb`）。
+- **现象**：
+  1. PowerShell 默认执行策略拦截 `npm.ps1` / `pnpm.ps1` / `interest-card-cli.ps1`，而 `.cmd` 包装器会在换行符 `\n` 处截断多行参数；
+  2. Windows 下 `import(path.resolve(...))` 报 `ERR_UNSUPPORTED_ESM_URL_SCHEME (Received protocol 'c:')`；
+  3. CLI 初始化自动生成的 `.agents/` 与 `.claude/`（1,318 个文件、20 万行）被误提交进了 PR；
+  4. 直接修改项目内 `src/lib/dy-microapp-bridge.ts` 后，一旦运行 `node scripts/sync-shared.mjs` 会被 `shared/api/dy-microapp-bridge.ts` 静默覆盖；
+  5. Taro ESLint `tailwind/no-arbitrary-font-size` 禁止 `text-[11px]` 等任意字号，需统一用标准 `text-xs`。
+- **解决方案**：
+  1. Windows 下始终通过 `node "$env:APPDATA\npm\node_modules\@open-dy\interest-card-cli\dist\bin\interest-card-cli.js"` 直接调用 CLI 入口；
+  2. 所有动态 ESM `import()` 路径统一套 `pathToFileURL(...).href`；
+  3. 根目录 `.gitignore` 显式忽略 `.dycard/`、`.agents/`、`.claude/`、`.cursor/`、`.trae/`，用 `git rm -r --cached` 清理误追踪索引（保留本地磁盘文件供 CLI 使用）；
+  4. 任何被 `sync-shared.mjs` 托管的公共文件一律只改 `shared/` 源头并立刻跑 `node scripts/sync-shared.mjs --check`。
+- **通用经验**：跨平台协作仓库必须用 `pathToFileURL` 写脚本、用 `.gitignore` 提前封死工具自动生成目录、用 `--check` 门禁守住 SSOT 单一真相源。
+- **预防措施**：将上述 4 条固化进仓库根目录 `.gitignore`、模板测试脚本与 [08-checklists-and-templates.md](./08-checklists-and-templates.md) 提交前自检项。
+
+---
+
 ## 4. 尚未遇到但需提前防备的风险 `[合理推断/建议]`
 
 以下风险在当前单人验证阶段尚未大规模暴露，但放量或扩展多项目后大概率出现，特此标注为推理建议：
-1. **内存态排行榜跨实例丢失 `[现存不足与改进建议]`**：当前服务端排行榜仍为进程内有界内存，云托管扩容或容器重启会清空榜单。正式推广前务必通过平台流程初始化持久数据库（MySQL 或云文档数据库）并做好分页索引。
-2. **多项目共享同步脚本膨胀 `[现存不足与改进建议]`**：目前 `scripts/sync-shared.mjs` 面向单个目标工程；当仓库增长到 3 个以上小游戏时，应升级为声明式映射配置表，避免各项目互相覆盖不相关资产。
+1. **跨项目 MySQL 持久化样板落地 `[已验证实践]`**：`01-lipstick-color-challenge` 当前仍为内存态排行榜；`02-cat-dessert-shop` 已完成平台 MySQL 实例开通并落地 `server/sql/002_create_cat_dessert_rank.sql` + `cat-dessert.service.ts` 持久化读写（保留 MySQL 不可达时 30s 退避降级内存兜底），后续新项目可直接复用该建表与 upsert 模板。
+2. **多项目共享同步脚本已升级为按项目映射表 `[已验证实践]`**：`scripts/sync-shared.mjs` 已支持 `manifest.json` 声明式 `code.targets` / `assets.targets` 按卡片分发，新项目扩展时只需在清单登记，切勿直接改下游同步产物。
 3. **高并发调用 LLM 网关触发配额限流**：放量期若每局必调 AI 点评，可能触达模型 QPS/日额度上限；建议后续增加“同分数段结果短期缓存”或“高分/首局优先调用，其余平滑降级静态精选评语”。
 
 ---
@@ -154,9 +254,13 @@
 
 ## 6. 实际代码或文档参考路径
 
-- 关键历史修复提交（可用 `git show <hash>` 复核细节）：`6568bd1`（DPR/音频/去PK码）、`3a01318`（16-bit WAV/服务端安全/短槽位）、`09d1360`（死代码清理/契约漂移校验）、`a940d51`（OpenCard 120ms 防抢跑/`queryGenRef`）、`2963455`（音频 `onCanplay` P0/帧调度/服务端防刷）
+- 关键历史修复提交（可用 `git show <hash>` 复核细节）：
+  - `01-lipstick-color-challenge`：`6568bd1`（DPR/音频/去PK码）、`3a01318`（16-bit WAV/服务端安全/短槽位）、`09d1360`（死代码清理/契约漂移校验）、`a940d51`（OpenCard 120ms 防抢跑/`queryGenRef`）、`2963455`（音频 `onCanplay` P0/帧调度/服务端防刷）
+  - `02-cat-dessert-shop`：`357d90c`（CDN 资产修复与 7 维视觉盲评 4.43/5）、`7348c1f`（Hook `useMemo` 防卡死与 Canvas 触摸坐标修复）、`e723c5e`（清理误提交官方 Skill 并更新 `.gitignore`）、`1dcb93a`（8 项交互专项修复）、`32b24f8`（`FloatingToast` 替代原生黑框）、`fd565d9`/`5a5c3a4`（四列紧凑订单 + 水彩图集精裁 + 下掉同款自动高亮）、`e65d8eb`/`3f7ce4a`（体力防膨胀调优 + 关注/分享一键加满与降级封装）
 - 遗留硬编码白名单反例现场（L20–30）：[01-lipstick-color-challenge/server/src/color-challenge/ai-review.service.ts](../../01-lipstick-color-challenge/server/src/color-challenge/ai-review.service.ts#L20-L30)
-- Node TS 扩展名解析钩子示例：[scripts/test-color-challenge-core.mjs](../../scripts/test-color-challenge-core.mjs)
+- 非阻塞轻提示总线与公共桥接：[shared/api/dy-microapp-bridge.ts](../../shared/api/dy-microapp-bridge.ts)
+- MySQL 排行榜持久化与内存降级参考：[02-cat-dessert-shop/server/sql/002_create_cat_dessert_rank.sql](../../02-cat-dessert-shop/server/sql/002_create_cat_dessert_rank.sql) 与 [02-cat-dessert-shop/server/src/cat-dessert/cat-dessert.service.ts](../../02-cat-dessert-shop/server/src/cat-dessert/cat-dessert.service.ts)
+- Node TS 跨平台单测模板：[scripts/test-cat-dessert-core.mjs](../../scripts/test-cat-dessert-core.mjs)
 
 ---
 

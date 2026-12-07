@@ -107,14 +107,16 @@
 #### A. 通用工程红线 `[通用经验]`
 - [ ] **核心解耦与真单测**：核心引擎零 DOM / 零 SDK 依赖，零依赖单测遍历所有模式/分组，验证边界输入（`NaN`/`Infinity`）与同种子确定性，100% 通过。
 - [ ] **SSOT 无硬编码漂移**：前端与服务端的所有枚举白名单、模式标签均从核心配置动态派生；`sync-shared --check`（如有）通过，无死代码与占位垃圾文件。
-- [ ] **状态与竞态安全**：计时器与动画统一使用 `Date.now()`；终局结算有幂等锁；异步上报/AI 请求带序列号守卫防旧局覆盖新局；点击反馈期锁死防连点。
+- [ ] **状态与竞态安全**：计时器与动画统一使用 `Date.now()`；终局结算有幂等锁；自定义控制器 Hook 返回对象必须 `useMemo` 防 `useEffect` 反复销毁；异步上报/拉榜/AI 请求带序列号守卫防旧响应覆盖新状态；点击反馈期锁死防连点。
 - [ ] **生命周期闭环**：切后台（Hide）保证 0 pending frame 且暂停计时（Show 幂等补偿）；卸载（Unload）释放所有定时器、帧调度、异步查询（`queryGenRef`）与音频监听（先 `off*` 再 `destroy()`）。
 - [ ] **弱网与离线可玩**：所有网络接口均有超时控制、异常捕获与本地静态兜底，断网时核心玩法 100% 可正常开局与结算。
 - [ ] **服务端安全五件套**（若有服务端）：输入范围/理论上限防作弊、基于身份/IP 的有界限流桶、内存缓存容量封顶、日志敏感头脱敏、LLM Prompt 仅由服务端白名单 ID 重建（零客户端自由文本拼接）。
+- [ ] **资源节奏与留存闭环**：已核算前 5 分钟核心消耗品（体力/生命/步数）总收支，确保前期图鉴/成就不会过度送体力导致无限续航；核心资源触底后能自然承接关注/分享或定时补给回流，且满值状态防误扣次数。
+- [ ] **Git 与共享卫生**：仓库 `.gitignore` 已屏蔽 `.dycard/`、`.agents/`、`.claude/`、`.cursor/`、`.trae/` 等工具自动生成目录；PR Diff 中零官方 Skill 残留文件；`shared/` 托管文件仅从源头修改并跑过 `sync-shared --check`。
 
 #### B. 平台专有红线 `[平台特有 · 抖音兴趣卡/小程序]`
-- [ ] **双端能力合规**：`opencard/` 全量通过 `useCardTaro` 调用实例 API，无 `@media`、无纵向滚动、无 `onTouchMove`/拖拽；落地页无浏览器 DOM / H5 兜底分支、无固定 `px` Tailwind 任意值。
-- [ ] **音频与 Canvas**：短音效为 16-bit PCM WAV/MP3，使用 `onCanplay` + `pendingPlay` 防首播静音，`obeyMuteSwitch: false`；Canvas V2 使用 `SelectorQuery` + `setTransform(dpr)` + 无 `Path2D`。
+- [ ] **双端能力合规**：`opencard/` 全量通过 `useCardTaro` 调用实例 API，无 `@media`、无纵向滚动、无 `onTouchMove`/拖拽；落地页无浏览器 DOM / H5 兜底分支、无 `text-[11px]` 等任意字号（统一标准 `text-xs`）；受限开放能力（如 `followAwemeUser`）已做超时与失败无缝降级。
+- [ ] **音频、轻提示与 Canvas**：短音效为 16-bit PCM WAV/MP3，使用 `onCanplay` + `pendingPlay` 防首播静音，`obeyMuteSwitch: false`；高频提示使用顶部非阻塞 `FloatingToast`（`pointer-events-none`）替代居中黑色系统 Toast；Canvas V2 使用 `SelectorQuery` + `setTransform(dpr)` + `refreshLayout()` + 坐标局部/视口分离解析 + 无 `Path2D`。
 - [ ] **双端状态与预加载**：卡面 `useReady` 有 120ms 防抢跑兜底、热身每步即时写 Storage；若卡面含跳转落地页调用，已在 `useReady + useDidShow` 后执行 `preloadMiniApp`。
 - [ ] **视口与资源预算**：343×436 与 300px 短槽高均 0 溢出 0 裁边；单图 < 100 KB；图标 ≥ 200×200px；背景图走平台四步法且已清理临时上传目录；`feed-card.json` 的 `BgMusicUrl` 为有效 HTTPS 地址。
 - [ ] **全量流水线门禁**：`interest-card-cli verify --full` exit 0、`logs --errors --json` 为空、`publish check` 全部 `canSubmit: true`、真机扫码实测音频/震动/手感通过。
@@ -126,7 +128,7 @@
 - [ ] **层次与构图**：无“圆角框套圆角框”视觉臃肿；核心主视觉在首屏占绝对焦点；顶栏安全区与首屏视觉面过渡自然、无断层、无遮挡原生胶囊。
 - [ ] **主体材质真实感**：程序化绘制或素材无“廉价塑料/对称图标/白点落灰”感，高分屏下轮廓锐利无锯齿。
 - [ ] **按压与状态反馈**：所有可点元素热区 ≥ 44px，配原生 `hoverClass` 按压反馈；点击到视觉响应 ≤ 160ms，不阻塞连续操作。
-- [ ] **动效性能与克制**：所有 CSS 动画只操作 `transform`/`opacity`，0 布局跳动、0 文字抖动；引导类动效为有限次循环（3~4 次后静止）；Canvas 待机动画已节流（≤ 30 FPS）且切后台停帧。
+- [ ] **层级、多列防折行与克制**：全站已统一 `z-index` 阶梯（浮层 < 弹窗 < 轻提示）；多列紧凑卡片禁 `flex-wrap`，统一 `min-w-0 + flex-nowrap + truncate` 防折行；无过度保姆化的自动配对高亮；动效仅用 `transform`/`opacity` 且切后台停帧。
 - [ ] **设计文档同步**：若布局或视觉规范相对初版有重大调整，已同步更新项目 `DESIGN.md`。
 
 ---
