@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
 import {
   ITEMS,
   getBeijingDateKey,
@@ -16,6 +17,20 @@ export interface RankEntry {
   dex: number;
   isNpc?: boolean;
   updatedAt: number;
+}
+
+interface RankDbRow extends RowDataPacket {
+  player_id: string;
+  shop_name: string;
+  shop_title: string;
+  score: number;
+  cats: number;
+  dex: number;
+  updated_at: number;
+}
+
+interface CountDbRow extends RowDataPacket {
+  cnt: number;
 }
 
 const NPC_STAR_BOARD: RankEntry[] = [
@@ -36,9 +51,56 @@ const NPC_DAILY_BOARD: RankEntry[] = [
 ];
 
 @Injectable()
-export class CatDessertService {
+export class CatDessertService implements OnModuleDestroy {
   private readonly starBoard = new Map<string, RankEntry>();
   private readonly dailyBoards = new Map<string, Map<string, RankEntry>>();
+  private pool: Pool | null = null;
+  private lastDbFailAt = 0;
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.pool) {
+      const p = this.pool;
+      this.pool = null;
+      await p.end().catch(() => undefined);
+    }
+  }
+
+  private getMysqlPool(): Pool | null {
+    if (this.pool) return this.pool;
+    // 短暂退避，避免 MySQL 不可达时每次请求阻塞
+    if (this.lastDbFailAt && Date.now() - this.lastDbFailAt < 30000) {
+      return null;
+    }
+    const address = process.env.MYSQL_ADDRESS?.trim();
+    const user = process.env.MYSQL_USERNAME?.trim();
+    const password = process.env.MYSQL_PASSWORD;
+    if (!address || !user || !password) {
+      return null;
+    }
+    const lastColon = address.lastIndexOf(':');
+    if (lastColon === -1) return null;
+    const host = address.substring(0, lastColon);
+    const port = Number.parseInt(address.substring(lastColon + 1), 10);
+    if (!host || Number.isNaN(port)) return null;
+
+    this.pool = mysql.createPool({
+      host,
+      port,
+      user,
+      password,
+      database: 'myapp',
+      waitForConnections: true,
+      connectionLimit: 6,
+      queueLimit: 0,
+      connectTimeout: 4000,
+    });
+    return this.pool;
+  }
+
+  private markDbError(context: string, err: unknown): void {
+    this.lastDbFailAt = Date.now();
+    console.warn(`[cat-dessert-rank] ${context} fallback to memory:`, err instanceof Error ? err.message : err);
+  }
 
   /**
    * 组装《猫猫甜品屋》兴趣卡全态 CardData（首屏 2 步轻互动 + 招牌出炉迎新结果）
@@ -113,8 +175,8 @@ export class CatDessertService {
           resultQuote: demo.resultQuote,
           rewardStar: demo.rewardStar,
           rewardEnergy: demo.rewardEnergy,
-          ctaLabel: '进店领礼开业',
-          retryLabel: '再合一次',
+          ctaLabel: '领迎新礼进店',
+          retryLabel: '再试一次',
         },
       },
       meta: {
@@ -139,7 +201,28 @@ export class CatDessertService {
     return map;
   }
 
-  submitRank(params: {
+  private updateMemoryRank(
+    board: 1 | 2,
+    dateKey: string,
+    entry: RankEntry,
+  ): number {
+    const targetMap = board === 2 ? this.getDailyMap(dateKey) : this.starBoard;
+    const prev = targetMap.get(entry.playerId);
+    const bestScore = prev ? Math.max(prev.score, entry.score) : entry.score;
+
+    if (targetMap.size > 200 && !prev) {
+      const firstKey = targetMap.keys().next().value;
+      if (firstKey) targetMap.delete(firstKey);
+    }
+
+    targetMap.set(entry.playerId, {
+      ...entry,
+      score: bestScore,
+    });
+    return bestScore;
+  }
+
+  async submitRank(params: {
     playerId: string;
     board: number;
     score: number;
@@ -152,39 +235,130 @@ export class CatDessertService {
     if (score <= 0) {
       return { ok: false, bestScore: 0 };
     }
-    const board = params.board === 2 ? 2 : 1;
+    const board: 1 | 2 = params.board === 2 ? 2 : 1;
     const dateKey = getBeijingDateKey();
-    const targetMap = board === 2 ? this.getDailyMap(dateKey) : this.starBoard;
+    const dbDateKey = board === 2 ? dateKey : 'ALL';
+    const playerId = String(params.playerId || 'guest-bakery').trim().slice(0, 128) || 'guest-bakery';
+    const shopName = String(params.shopName || '我的猫猫甜品屋').trim().slice(0, 12) || '我的猫猫甜品屋';
+    const shopTitle = String(params.shopTitle || '见习烘焙师').trim().slice(0, 12) || '见习烘焙师';
+    const cats = Math.max(1, Math.min(6, Math.round(Number(params.cats) || 1)));
+    const dex = Math.max(1, Math.min(20, Math.round(Number(params.dex) || 1)));
+    const now = Date.now();
 
-    const prev = targetMap.get(params.playerId);
-    const bestScore = prev ? Math.max(prev.score, score) : score;
-
-    if (targetMap.size > 200 && !prev) {
-      const firstKey = targetMap.keys().next().value;
-      if (firstKey) targetMap.delete(firstKey);
-    }
-
-    targetMap.set(params.playerId, {
-      playerId: params.playerId,
-      shopName: String(params.shopName || '我的猫猫甜品屋').trim().slice(0, 12) || '我的猫猫甜品屋',
-      shopTitle: String(params.shopTitle || '见习烘焙师').slice(0, 12),
-      score: bestScore,
-      cats: Math.max(1, Math.min(6, Math.round(Number(params.cats) || 1))),
-      dex: Math.max(1, Math.min(20, Math.round(Number(params.dex) || 1))),
-      updatedAt: Date.now(),
+    let bestScore = this.updateMemoryRank(board, dateKey, {
+      playerId,
+      shopName,
+      shopTitle,
+      score,
+      cats,
+      dex,
+      updatedAt: now,
     });
+
+    const pool = this.getMysqlPool();
+    if (pool) {
+      try {
+        await pool.execute(
+          `INSERT INTO cat_dessert_rank
+            (board, date_key, player_id, shop_name, shop_title, score, cats, dex, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+            shop_name = VALUES(shop_name),
+            shop_title = VALUES(shop_title),
+            score = GREATEST(score, VALUES(score)),
+            cats = GREATEST(cats, VALUES(cats)),
+            dex = GREATEST(dex, VALUES(dex)),
+            updated_at = VALUES(updated_at)`,
+          [board, dbDateKey, playerId, shopName, shopTitle, score, cats, dex, now],
+        );
+        const [rows] = await pool.execute<RankDbRow[]>(
+          `SELECT score FROM cat_dessert_rank WHERE board = ? AND date_key = ? AND player_id = ? LIMIT 1`,
+          [board, dbDateKey, playerId],
+        );
+        if (rows.length > 0) {
+          bestScore = Math.max(bestScore, Number(rows[0].score) || 0);
+        }
+      } catch (err) {
+        this.markDbError('submitRank', err);
+      }
+    }
 
     return { ok: true, bestScore };
   }
 
-  getLeaderboard(boardNum: number, playerId?: string) {
-    const board = boardNum === 2 ? 2 : 1;
+  async getLeaderboard(boardNum: number, playerId?: string) {
+    const board: 1 | 2 = boardNum === 2 ? 2 : 1;
     const dateKey = getBeijingDateKey();
-    const liveMap = board === 2 ? this.getDailyMap(dateKey) : this.starBoard;
+    const dbDateKey = board === 2 ? dateKey : 'ALL';
     const npcBase = board === 2 ? NPC_DAILY_BOARD : NPC_STAR_BOARD;
 
-    const merged = [...npcBase, ...Array.from(liveMap.values())]
-      .sort((a, b) => b.score - a.score)
+    let liveEntries: RankEntry[] = [];
+    let selfEntryFromDb: RankEntry | null = null;
+    let dbHigherCount: number | null = null;
+    let usedMysql = false;
+
+    const pool = this.getMysqlPool();
+    if (pool) {
+      try {
+        const [rows] = await pool.execute<RankDbRow[]>(
+          `SELECT player_id, shop_name, shop_title, score, cats, dex, updated_at
+           FROM cat_dessert_rank
+           WHERE board = ? AND date_key = ?
+           ORDER BY score DESC, updated_at ASC
+           LIMIT 20`,
+          [board, dbDateKey],
+        );
+        liveEntries = rows.map((r) => ({
+          playerId: r.player_id,
+          shopName: r.shop_name,
+          shopTitle: r.shop_title,
+          score: Number(r.score) || 0,
+          cats: Number(r.cats) || 1,
+          dex: Number(r.dex) || 1,
+          updatedAt: Number(r.updated_at) || 0,
+        }));
+        usedMysql = true;
+
+        if (playerId && !liveEntries.some((e) => e.playerId === playerId)) {
+          const [selfRows] = await pool.execute<RankDbRow[]>(
+            `SELECT player_id, shop_name, shop_title, score, cats, dex, updated_at
+             FROM cat_dessert_rank
+             WHERE board = ? AND date_key = ? AND player_id = ?
+             LIMIT 1`,
+            [board, dbDateKey, playerId],
+          );
+          if (selfRows.length > 0) {
+            const sr = selfRows[0];
+            selfEntryFromDb = {
+              playerId: sr.player_id,
+              shopName: sr.shop_name,
+              shopTitle: sr.shop_title,
+              score: Number(sr.score) || 0,
+              cats: Number(sr.cats) || 1,
+              dex: Number(sr.dex) || 1,
+              updatedAt: Number(sr.updated_at) || 0,
+            };
+            const [cntRows] = await pool.execute<CountDbRow[]>(
+              `SELECT COUNT(*) AS cnt
+               FROM cat_dessert_rank
+               WHERE board = ? AND date_key = ? AND score > ?`,
+              [board, dbDateKey, selfEntryFromDb.score],
+            );
+            dbHigherCount = Number(cntRows[0]?.cnt) || 0;
+          }
+        }
+      } catch (err) {
+        this.markDbError('getLeaderboard', err);
+      }
+    }
+
+    if (!usedMysql) {
+      const liveMap = board === 2 ? this.getDailyMap(dateKey) : this.starBoard;
+      liveEntries = Array.from(liveMap.values());
+    }
+
+    const merged = [...npcBase, ...liveEntries]
+      .sort((a, b) => b.score - a.score || a.updatedAt - b.updatedAt)
       .slice(0, 20);
 
     let myRank: number | null = null;
@@ -194,7 +368,13 @@ export class CatDessertService {
       if (idx >= 0) {
         myRank = idx + 1;
         myScore = merged[idx].score;
-      } else {
+      } else if (selfEntryFromDb) {
+        const selfScore = selfEntryFromDb.score;
+        myScore = selfScore;
+        const npcHigher = npcBase.filter((n) => n.score > selfScore).length;
+        myRank = (dbHigherCount || 0) + npcHigher + 1;
+      } else if (!usedMysql) {
+        const liveMap = board === 2 ? this.getDailyMap(dateKey) : this.starBoard;
         const selfEntry = liveMap.get(playerId);
         if (selfEntry) myScore = selfEntry.score;
       }
@@ -204,6 +384,7 @@ export class CatDessertService {
       ok: true,
       board,
       dateKey,
+      source: usedMysql ? 'mysql' : 'memory',
       list: merged.map((entry, idx) => ({
         rank: idx + 1,
         shopName: entry.shopName,

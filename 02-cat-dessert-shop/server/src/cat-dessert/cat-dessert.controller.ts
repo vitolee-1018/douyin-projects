@@ -17,7 +17,7 @@ export class CatDessertController {
 
   @Get('rank/list')
   @HttpCode(200)
-  getRankList(
+  async getRankList(
     @Query('board') boardRaw?: string,
     @Query('clientId') clientId?: string,
     @Headers('x-tt-openid') openId?: string,
@@ -29,7 +29,7 @@ export class CatDessertController {
 
   @Post('rank/submit')
   @HttpCode(200)
-  submitRank(
+  async submitRank(
     @Body() body: SubmitRankBody,
     @Headers('x-tt-openid') openId?: string,
   ) {
