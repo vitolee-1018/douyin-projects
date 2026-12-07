@@ -428,7 +428,7 @@ export default function IndexPage() {
 
       <View
         className={ready ? 'widget-body cat-card-body' : 'widget-body widget-adaptive'}
-        __lynx_timing_flag="actual_fmp"
+        __lynx_timing_flag="__lynx_timing_actual_fmp"
       >
         {loading ? (
           <Text className="widget-state-message">正在预热奶油烤箱与猫猫店员...</Text>

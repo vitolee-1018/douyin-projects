@@ -6,21 +6,21 @@
   "TemplateType": 5,
   "TemplateStyleType": 6,
   "DataFetchMode": "dynamic",
-  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7703969601052379938_ext/ba2ef9c2f076.png",
-  "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7703969601052379938_ext/a1a7e4139985.mp3",
+  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7716493956443343651_ext/fa4efb34fe43.png",
+  "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7716493956443343651_ext/f281fa861bd5.mp3",
   "BgmConfig": {
     "auto_play": true,
     "landing_behavior": "pause",
     "bgm_ducking_volume": 0.2
   },
   "Button": "开业做甜品",
-  "RecommendReasonPrefix": "猫猫甜品",
-  "RecommendReasonSuffix": "二合小店",
-  "PrimaryColor": "#093534",
+  "RecommendReasonPrefix": "合出猫猫",
+  "RecommendReasonSuffix": "招牌甜品",
+  "PrimaryColor": "#864513",
   "ContentInfoList": [
     {
       "PageIndex": "pages/index/index",
-      "PageURL": ""
+      "PageURL": "https://m.zjbyte.net/share/douyin/?token=QTAxQUQ2RkI3QzFFNzZqdmJtejQ2&share_channel=copy"
     }
   ]
 }

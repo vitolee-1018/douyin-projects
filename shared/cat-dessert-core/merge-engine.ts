@@ -383,7 +383,7 @@ export function tapGenerator(
   if (!cell || cell.lock > 0 || (cell.id !== 'G1' && cell.id !== 'G2')) {
     return { ok: false as const, reason: 'not_generator' };
   }
-  const genId = cell.id as GeneratorId;
+  const genId: GeneratorId = cell.id;
   const gState = state.gen[genId];
   const feverOn = isFeverActive(state, now);
 

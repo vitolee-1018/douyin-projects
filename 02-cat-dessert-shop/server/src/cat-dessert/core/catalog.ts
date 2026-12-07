@@ -423,7 +423,7 @@ function makeDemoTile(slotIndex: number, itemId: string): CardDailyDemoTile {
     itemId: def.id,
     name: def.name,
     level: def.level,
-    chain: def.chain as ChainCode,
+    chain: def.chain,
     color: def.color,
     accent: def.accent,
     spriteCol: slot.col,
