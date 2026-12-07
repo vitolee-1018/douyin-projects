@@ -1,0 +1,27 @@
+
+{
+  "AppID": "tt5a8e2c33c4fe340501",
+  "CardAppID": "ttba88cc3524f8d40122",
+  "PlanName": "猫猫甜品屋 - 奶油法式二合小店投放计划",
+  "TemplateType": 5,
+  "TemplateStyleType": 6,
+  "DataFetchMode": "dynamic",
+  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7703969601052379938_ext/ba2ef9c2f076.png",
+  "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7703969601052379938_ext/a1a7e4139985.mp3",
+  "BgmConfig": {
+    "auto_play": true,
+    "landing_behavior": "pause",
+    "bgm_ducking_volume": 0.2
+  },
+  "Button": "开业做甜品",
+  "RecommendReasonPrefix": "猫猫甜品",
+  "RecommendReasonSuffix": "二合小店",
+  "PrimaryColor": "#093534",
+  "ContentInfoList": [
+    {
+      "PageIndex": "pages/index/index",
+      "PageURL": ""
+    }
+  ]
+}
+
