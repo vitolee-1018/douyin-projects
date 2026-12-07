@@ -14,6 +14,17 @@
         { "src": "color-challenge-core/game-model.ts", "dest": "server/src/color-challenge/core/game-model.ts" },
         { "src": "color-challenge-core/index.ts", "dest": "server/src/color-challenge/core/index.ts" },
         { "src": "api/dy-microapp-bridge.ts", "dest": "src/lib/dy-microapp-bridge.ts" }
+      ],
+      "02-cat-dessert-shop": [
+        { "src": "cat-dessert-core/types.ts", "dest": "src/core/types.ts" },
+        { "src": "cat-dessert-core/catalog.ts", "dest": "src/core/catalog.ts" },
+        { "src": "cat-dessert-core/merge-engine.ts", "dest": "src/core/merge-engine.ts" },
+        { "src": "cat-dessert-core/index.ts", "dest": "src/core/index.ts" },
+        { "src": "cat-dessert-core/types.ts", "dest": "server/src/cat-dessert/core/types.ts" },
+        { "src": "cat-dessert-core/catalog.ts", "dest": "server/src/cat-dessert/core/catalog.ts" },
+        { "src": "cat-dessert-core/merge-engine.ts", "dest": "server/src/cat-dessert/core/merge-engine.ts" },
+        { "src": "cat-dessert-core/index.ts", "dest": "server/src/cat-dessert/core/index.ts" },
+        { "src": "api/dy-microapp-bridge.ts", "dest": "src/lib/dy-microapp-bridge.ts" }
       ]
     }
   },
@@ -25,6 +36,14 @@
         { "src": "audio/fever.wav", "dest": "src/assets/audio/fever.wav" },
         { "src": "audio/wrong.wav", "dest": "src/assets/audio/wrong.wav" },
         { "src": "audio/finish.wav", "dest": "src/assets/audio/finish.wav" }
+      ],
+      "02-cat-dessert-shop": [
+        { "src": "audio/cat-spawn.wav", "dest": "src/assets/audio/cat-spawn.wav" },
+        { "src": "audio/cat-merge.wav", "dest": "src/assets/audio/cat-merge.wav" },
+        { "src": "audio/cat-order.wav", "dest": "src/assets/audio/cat-order.wav" },
+        { "src": "audio/cat-pet.wav", "dest": "src/assets/audio/cat-pet.wav" },
+        { "src": "audio/cat-unlock.wav", "dest": "src/assets/audio/cat-unlock.wav" },
+        { "src": "audio/cat-error.wav", "dest": "src/assets/audio/cat-error.wav" }
       ]
     }
   }

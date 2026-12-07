@@ -1,28 +1,31 @@
-import Taro, { useReady } from "@tarojs/taro"
-import { useCallback, useEffect, useRef, useState } from "react"
+import Taro, { useReady } from '@tarojs/taro';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PointerPoint } from '@/lib/pointer';
 
-import type { PointerPoint } from "@/lib/pointer"
-
-export const GAME_ONE_SCREEN_CLASS = "game-one-screen"
-export const GAME_STAGE_CLASS = "game-stage"
-export const GAME_CANVAS_FILL_CLASS = "game-canvas-fill"
-export const GAME_OVERLAY_PASSTHROUGH_CLASS = "game-overlay-pass-through"
-export const GAME_OVERLAY_INTERACTIVE_CLASS = "game-overlay-interactive"
+export const GAME_ONE_SCREEN_CLASS = 'game-one-screen';
+export const GAME_STAGE_CLASS = 'game-stage';
+export const GAME_CANVAS_FILL_CLASS = 'game-canvas-fill';
+export const GAME_OVERLAY_PASSTHROUGH_CLASS = 'game-overlay-pass-through';
+export const GAME_OVERLAY_INTERACTIVE_CLASS = 'game-overlay-interactive';
 
 export type CanvasRect = {
-  left: number
-  top: number
-  width: number
-  height: number
-}
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
 
 export type Canvas2DOptions = {
-  canvasId: string
-  logicalWidth: number
-  logicalHeight: number
-  retryLimit?: number
-  retryDelayMs?: number
-}
+  canvasId: string;
+  logicalWidth: number;
+  logicalHeight: number;
+  autoInit?: boolean;
+  pixelRatio?: number;
+  /** 固定逻辑尺寸（例如 540×720 拍立得画布）而不按容器像素重设 */
+  fixedResolution?: boolean;
+  retryLimit?: number;
+  retryDelayMs?: number;
+};
 
 export function toCanvasPoint(
   point: PointerPoint,
@@ -30,133 +33,265 @@ export function toCanvasPoint(
   logicalWidth: number,
   logicalHeight: number,
 ) {
+  const safeW = Math.max(1, rect.width);
+  const safeH = Math.max(1, rect.height);
   return {
-    x: ((point.clientX - rect.left) / rect.width) * logicalWidth,
-    y: ((point.clientY - rect.top) / rect.height) * logicalHeight,
-  }
+    x: ((point.clientX - rect.left) / safeW) * logicalWidth,
+    y: ((point.clientY - rect.top) / safeH) * logicalHeight,
+  };
 }
 
 /**
- * Canvas 2D 初始化通用 Hook。
- *
- * 约定：
- * - 统一使用 Taro.createSelectorQuery，不要使用浏览器 DOM API。
- * - 同时缓存 canvas node、ctx 与 bounding rect，供拖拽坐标换算使用。
- * - selectorQuery 允许有限重试，避免首次渲染时序导致黑屏。
- * - 对应 `#canvasId` 的 Canvas 必须已经挂在树上。本 Hook 在 useReady 自动 init，条件渲染的画布不要依赖这次自动调用；等节点入树后再调用返回的 initCanvas。
+ * Canvas 2D 初始化通用 Hook（遵循 canvas-2d.md 与 GUIDELINES 渲染规范）：
+ * - 按容器实测尺寸 × 设备 DPR（上限 2）设置物理缓冲区并 setTransform 映射逻辑坐标
+ * - 独立世代号 queryGenRef + mountedRef + hiddenRef 防旧 query 写回或卸载后写入
+ * - 支持 autoInit=false 供条件渲染画布（如拍照模式）入树后显式初始化
  */
 export function useCanvas2D(options: Canvas2DOptions) {
   const {
     canvasId,
     logicalWidth,
     logicalHeight,
+    autoInit = true,
+    pixelRatio,
+    fixedResolution = false,
     retryLimit = 8,
     retryDelayMs = 150,
-  } = options
-  const canvasRef = useRef<any>(null)
-  const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
+  } = options;
+
+  const canvasRef = useRef<any>(null);
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const canvasRectRef = useRef<CanvasRect>({
     left: 0,
     top: 0,
     width: logicalWidth,
     height: logicalHeight,
-  })
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [canvasReady, setCanvasReady] = useState(false)
-  const [canvasInitFailed, setCanvasInitFailed] = useState(false)
+  });
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const hiddenRef = useRef(false);
+  const queryGenRef = useRef(0);
 
-  const initCanvas = useCallback((attempt = 0) => {
-    const query = Taro.createSelectorQuery()
-    query.select(`#${canvasId}`).fields({ node: true, size: true })
-    query.select(`#${canvasId}`).boundingClientRect()
-    query.exec((res: any[]) => {
-      const canvasInfo = res?.[0]
-      const rect = res?.[1]
-      const canvas = canvasInfo?.node
+  const [canvasReady, setCanvasReady] = useState(false);
+  const [canvasInitFailed, setCanvasInitFailed] = useState(false);
+  const [canvasEpoch, setCanvasEpoch] = useState(0);
 
-      const retry = () => {
-        if (attempt >= retryLimit) {
-          setCanvasInitFailed(true)
-          return
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const setHidden = useCallback(
+    (hidden: boolean) => {
+      hiddenRef.current = hidden;
+      if (hidden) {
+        queryGenRef.current += 1;
+        clearRetryTimer();
+      }
+    },
+    [clearRetryTimer],
+  );
+
+  const resetCanvas = useCallback(() => {
+    queryGenRef.current += 1;
+    clearRetryTimer();
+    canvasRef.current = null;
+    ctxRef.current = null;
+    setCanvasReady(false);
+    setCanvasInitFailed(false);
+  }, [clearRetryTimer]);
+
+  const initCanvas = useCallback(
+    (attempt = 0, existingGen?: number) => {
+      if (!mountedRef.current || hiddenRef.current) return;
+      clearRetryTimer();
+      const gen = existingGen ?? ++queryGenRef.current;
+
+      const query = Taro.createSelectorQuery();
+      query.select(`#${canvasId}`).fields({ node: true, size: true });
+      query.select(`#${canvasId}`).boundingClientRect();
+      query.exec((res: any[]) => {
+        if (!mountedRef.current || hiddenRef.current || gen !== queryGenRef.current) return;
+        const canvasInfo = res?.[0];
+        const rect = res?.[1];
+        const canvas = canvasInfo?.node;
+
+        const retry = () => {
+          if (!mountedRef.current || hiddenRef.current || gen !== queryGenRef.current) return;
+          if (attempt >= retryLimit) {
+            setCanvasInitFailed(true);
+            return;
+          }
+          retryTimerRef.current = setTimeout(() => initCanvas(attempt + 1, gen), retryDelayMs);
+        };
+
+        if (!canvas) {
+          retry();
+          return;
         }
-        retryTimerRef.current = setTimeout(() => initCanvas(attempt + 1), retryDelayMs)
-      }
 
-      if (!canvas) {
-        retry()
-        return
-      }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          retry();
+          return;
+        }
 
-      const ctx = canvas.getContext("2d")
-      if (!ctx) {
-        retry()
-        return
-      }
+        canvasRef.current = canvas;
+        ctxRef.current = ctx;
 
-      canvasRef.current = canvas
-      ctxRef.current = ctx
-      canvas.width = logicalWidth
-      canvas.height = logicalHeight
-      canvasRectRef.current = {
-        left: rect?.left || 0,
-        top: rect?.top || 0,
-        width: rect?.width || canvasInfo?.width || logicalWidth,
-        height: rect?.height || canvasInfo?.height || logicalHeight,
-      }
-      setCanvasInitFailed(false)
-      setCanvasReady(true)
-    })
-  }, [canvasId, logicalHeight, logicalWidth, retryDelayMs, retryLimit])
+        const displayWidth = Math.max(1, Math.round(rect?.width || canvasInfo?.width || logicalWidth));
+        const displayHeight = Math.max(1, Math.round(rect?.height || canvasInfo?.height || logicalHeight));
+
+        if (fixedResolution) {
+          if (canvas.width !== logicalWidth) canvas.width = logicalWidth;
+          if (canvas.height !== logicalHeight) canvas.height = logicalHeight;
+          if (typeof ctx.setTransform === 'function') {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+          }
+        } else {
+          let detectedDpr = 2;
+          try {
+            const sysInfo = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
+            detectedDpr = Number(sysInfo?.pixelRatio) || 2;
+          } catch {
+            detectedDpr = 2;
+          }
+          const dpr = pixelRatio ?? Math.min(2, Math.max(1, detectedDpr));
+          const targetWidth = Math.round(displayWidth * dpr);
+          const targetHeight = Math.round(displayHeight * dpr);
+
+          let resized = false;
+          if (canvas.width !== targetWidth) {
+            canvas.width = targetWidth;
+            resized = true;
+          }
+          if (canvas.height !== targetHeight) {
+            canvas.height = targetHeight;
+            resized = true;
+          }
+          if (typeof ctx.setTransform === 'function') {
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          } else if (resized && typeof ctx.scale === 'function') {
+            ctx.scale(dpr, dpr);
+          }
+        }
+
+        canvasRectRef.current = {
+          left: rect?.left || 0,
+          top: rect?.top || 0,
+          width: displayWidth,
+          height: displayHeight,
+        };
+
+        setCanvasInitFailed(false);
+        setCanvasReady(true);
+        setCanvasEpoch((prev) => prev + 1);
+      });
+    },
+    [canvasId, clearRetryTimer, fixedResolution, logicalHeight, logicalWidth, pixelRatio, retryDelayMs, retryLimit],
+  );
 
   useReady(() => {
-    initCanvas()
-  })
+    if (autoInit) {
+      initCanvas();
+    }
+  });
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (retryTimerRef.current) {
-        clearTimeout(retryTimerRef.current)
-      }
-    }
-  }, [])
+      mountedRef.current = false;
+      queryGenRef.current += 1;
+      clearRetryTimer();
+    };
+  }, [clearRetryTimer]);
 
   return {
     canvasRef,
     ctxRef,
     canvasRectRef,
     canvasReady,
+    canvasEpoch,
     canvasInitFailed,
     initCanvas,
-  }
+    resetCanvas,
+    setHidden,
+  };
 }
 
+/**
+ * 生命周期安全帧调度器（遵循 canvas-2d.md 第 4 节）：
+ * - 成对检测 requestAnimationFrame / cancelAnimationFrame，缺失则降级 setTimeout(16)
+ * - 使用 ticket 归属校验与 null 判空（0 为合法句柄）
+ * - hide / dispose 后 pending 严格归零，旧回调绝不绘制也不覆盖新句柄
+ */
 export function useFrameScheduler() {
-  const rafRef = useRef<number>(0)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const scheduleNextFrame = useCallback((callback: FrameRequestCallback) => {
-    if (typeof requestAnimationFrame === "function") {
-      rafRef.current = requestAnimationFrame(callback)
-      return
-    }
-    timerRef.current = setTimeout(() => callback(Date.now()), 16)
-  }, [])
+  const rafRef = useRef<number | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ticketRef = useRef(0);
+  const suspendedRef = useRef(false);
+  const disposedRef = useRef(false);
 
   const cancelScheduledFrame = useCallback(() => {
-    if (typeof cancelAnimationFrame === "function" && rafRef.current) {
-      cancelAnimationFrame(rafRef.current)
+    ticketRef.current += 1;
+    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafRef.current);
     }
-    rafRef.current = 0
-    if (timerRef.current) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
+    rafRef.current = null;
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
-  }, [])
+  }, []);
 
-  useEffect(() => cancelScheduledFrame, [cancelScheduledFrame])
+  const scheduleNextFrame = useCallback(
+    (callback: FrameRequestCallback) => {
+      if (suspendedRef.current || disposedRef.current) return;
+      cancelScheduledFrame();
+      const myTicket = ticketRef.current;
+
+      if (typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function') {
+        rafRef.current = requestAnimationFrame((ts) => {
+          if (myTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
+          rafRef.current = null;
+          callback(ts);
+        });
+        return;
+      }
+
+      timerRef.current = setTimeout(() => {
+        if (myTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
+        timerRef.current = null;
+        callback(Date.now());
+      }, 16);
+    },
+    [cancelScheduledFrame],
+  );
+
+  const suspend = useCallback(() => {
+    suspendedRef.current = true;
+    cancelScheduledFrame();
+  }, [cancelScheduledFrame]);
+
+  const resume = useCallback(() => {
+    if (disposedRef.current) return;
+    suspendedRef.current = false;
+  }, []);
+
+  useEffect(() => {
+    disposedRef.current = false;
+    return () => {
+      disposedRef.current = true;
+      cancelScheduledFrame();
+    };
+  }, [cancelScheduledFrame]);
 
   return {
     scheduleNextFrame,
     cancelScheduledFrame,
-  }
+    suspend,
+    resume,
+  };
 }

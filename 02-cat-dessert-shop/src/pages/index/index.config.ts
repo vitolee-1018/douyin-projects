@@ -1,5 +1,5 @@
 export default definePageConfig({
   navigationStyle: 'custom',
-  navigationBarTitleText: '首页',
-  navigationBarTextStyle: 'black'
-})
+  navigationBarTitleText: '猫猫甜品屋',
+  navigationBarTextStyle: 'black',
+});

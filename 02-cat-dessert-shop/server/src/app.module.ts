@@ -3,9 +3,10 @@ import { AppController, HealthController } from './app.controller';
 import { AppService } from './app.service';
 import { LoggerMiddleware } from './logger.middleware';
 import { CardDataModule } from './card-data/card-data.module';
+import { CatDessertModule } from './cat-dessert/cat-dessert.module';
 
 @Module({
-  imports: [CardDataModule],
+  imports: [CatDessertModule, CardDataModule],
   controllers: [AppController, HealthController],
   providers: [AppService],
 })

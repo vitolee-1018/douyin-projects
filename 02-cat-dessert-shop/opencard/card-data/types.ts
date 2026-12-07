@@ -1,41 +1,82 @@
 /**
- * CardData 类型定义（SSOT）。
- * 扩展业务时改本文件（视频列表项等也写在这里），并同步 server/src/card-data/card-data.types.ts 与 buildCardData() 返回值。
- * `@/services/card-data` 会 re-export 本文件全部类型；业务类型写在这里即可从服务层导入。
+ * 《猫猫甜品屋》兴趣卡 CardDataModel 类型定义（SSOT）
+ * 覆盖首屏 2 步点击二合轻互动与结果迎新礼双态，由 sync-shared.mjs 自动同步至服务端。
  */
 
-export interface InitialViewPayload {
-  title: string;
-  subtitle: string;
-  highlight: string;
+export interface CardDemoTilePayload {
+  slotIndex: number;
+  itemId: string;
+  name: string;
+  level: number;
+  chain: string;
+  color: string;
+  accent: string;
+  imageUrl: string;
 }
 
-export interface ExpandedViewPayload {
-  title: string;
-  body: string;
-  tags: string[];
+export interface CardDemoStepPayload {
+  stepNumber: 1 | 2;
+  targetPairId: string;
+  targetPairName: string;
+  resultId: string;
+  resultName: string;
+  resultLevel: number;
+  resultColor: string;
+  resultAccent: string;
+  resultImageUrl: string;
+  catBark: string;
+  hintText: string;
 }
 
-/** 模板示例 views；扩展业务时在此增减 view 定义（view 名如 expanded 仅为示例，非固定） */
+export interface CardInitialViewPayload {
+  dateKey: string;
+  dateBadge: string;
+  theme: string;
+  featuredCatId: number;
+  featuredCatName: string;
+  featuredCatBreed: string;
+  featuredCatImageUrl: string;
+  initialBark: string;
+  initialTiles: CardDemoTilePayload[];
+  steps: [CardDemoStepPayload, CardDemoStepPayload];
+  rewardStar: number;
+  rewardEnergy: number;
+}
+
+export interface CardResultViewPayload {
+  finalItemId: string;
+  finalItemName: string;
+  finalItemColor: string;
+  finalItemImageUrl: string;
+  resultHeadline: string;
+  resultQuote: string;
+  rewardStar: number;
+  rewardEnergy: number;
+  ctaLabel: string;
+  retryLabel: string;
+}
+
 export interface CardDataViews {
-  initial: InitialViewPayload;
-  expanded: ExpandedViewPayload;
+  initial: CardInitialViewPayload;
+  result: CardResultViewPayload;
 }
 
 export interface CardData {
   contractVersion: string;
-  displayMode: string;
+  displayMode: 'initial' | 'result';
   views: CardDataViews;
   userState?: {
-    hasExpanded?: boolean;
+    lastMergedItemId?: string;
   };
   meta?: {
-    source?: string;
+    dateKey: string;
+    source: string;
   };
 }
 
-/** 平台 dy_card/data 外层响应壳（固定） */
+/** 平台 ALL /api/dy_card/data 固定外层响应壳 */
 export interface DyCardApiResponse {
   success: boolean;
   data: string;
+  message?: string;
 }

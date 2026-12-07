@@ -109,15 +109,15 @@ interface AudioSlot {
   onErrorFn: (e: unknown) => void;
 }
 
-export class MiniappAudioPlayer {
+export class MiniappAudioPlayer<K extends string = SfxKey> {
   private enabled = true;
   private audioOptionConfigured = false;
-  private sources: Partial<Record<SfxKey, string>> = {};
-  private pools: Map<SfxKey, AudioSlot[]> = new Map();
-  private cursors: Map<SfxKey, number> = new Map();
+  private sources: Partial<Record<K, string>> = {};
+  private pools: Map<K, AudioSlot[]> = new Map();
+  private cursors: Map<K, number> = new Map();
   private destroyed = false;
 
-  constructor(sources: Partial<Record<SfxKey, string>>) {
+  constructor(sources: Partial<Record<K, string>>) {
     this.sources = sources;
   }
 
@@ -144,7 +144,7 @@ export class MiniappAudioPlayer {
     return this.enabled;
   }
 
-  play(key: SfxKey): void {
+  play(key: K): void {
     if (!this.enabled || this.destroyed) return;
     const src = this.sources[key];
     if (!src) return;
@@ -155,7 +155,7 @@ export class MiniappAudioPlayer {
     try {
       let pool = this.pools.get(key);
       if (!pool) {
-        const poolSize = key === 'correct' || key === 'tap' ? 2 : 1;
+        const poolSize = key === 'correct' || key === 'tap' || key === 'spawn' || key === 'merge' ? 2 : 1;
         pool = [];
         for (let i = 0; i < poolSize; i += 1) {
           const ctx = Taro.createInnerAudioContext();
