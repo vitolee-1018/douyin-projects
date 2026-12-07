@@ -12,7 +12,7 @@
     "landing_behavior": "pause",
     "bgm_ducking_volume": 0
   },
-  "Button": "测完整30秒",
+  "Button": "进入完整挑战",
   "RecommendReasonPrefix": "口红",
   "RecommendReasonSuffix": "色感挑战",
   "PrimaryColor": "#693033",
