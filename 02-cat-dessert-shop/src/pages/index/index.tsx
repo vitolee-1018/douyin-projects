@@ -100,6 +100,7 @@ import {
   type RankListResponse,
 } from '@/lib/cat-platform-adapter';
 import { CustomNavSpace } from '@/components/custom-nav-space';
+import { FloatingToast } from '@/components/FloatingToast';
 import { GameModals, type ModalType } from '@/components/GameModals';
 import { PhotoModeOverlay } from '@/components/PhotoModeOverlay';
 
@@ -579,12 +580,13 @@ export default function IndexPage() {
         triggerCellShake(idx, 300);
         if (res.reason === 'no_energy') {
           pulseControl('supply');
-          flashShopBark('体力不足啦！点上方「补给」或摸摸小猫回体~');
+          showToastSafe('体力不足啦，点「补给」或摸摸猫咪回体~', 'warn');
         } else if (res.reason === 'board_full') {
           pulseControl('fridge');
-          flashShopBark('棋盘摆满啦！可存进下方「冰箱」或出售腾出空位~');
+          showToastSafe('棋盘摆满啦，可存进「冰箱」或出售腾位~', 'warn');
+        } else {
+          showToastSafe(res.message || '暂时无法出料', 'warn');
         }
-        showToastSafe(res.message || '暂时无法出料');
         return;
       }
       audioRef.current.play('spawn');
@@ -1729,6 +1731,9 @@ export default function IndexPage() {
         onOpenRename={() => setModal('rename')}
         onClose={() => setPhotoOpen(false)}
       />
+
+      {/* 轻量顶部悬浮提示胶囊（替代居中黑色系统 Toast） */}
+      <FloatingToast />
     </View>
   );
 }
