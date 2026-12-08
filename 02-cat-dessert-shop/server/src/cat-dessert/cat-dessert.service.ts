@@ -1,4 +1,5 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import type { CallOptions } from '@open-dy/ai_coding_sdk/openapi';
 import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
 import {
   ITEMS,
@@ -7,6 +8,7 @@ import {
 } from './core';
 import type { CardData } from '../card-data/card-data.types';
 import { CARD_CAT_URLS, CARD_ITEM_URLS } from './card-assets.config';
+import { ContentSafetyService, type ShopNameCensorResult } from './content-safety.service';
 
 export interface RankEntry {
   playerId: string;
@@ -56,6 +58,12 @@ export class CatDessertService implements OnModuleDestroy {
   private readonly dailyBoards = new Map<string, Map<string, RankEntry>>();
   private pool: Pool | null = null;
   private lastDbFailAt = 0;
+
+  constructor(private readonly contentSafetyService: ContentSafetyService) {}
+
+  censorShopName(rawShopName: unknown, options?: CallOptions): Promise<ShopNameCensorResult> {
+    return this.contentSafetyService.censorShopName(rawShopName, options, { allowCache: false });
+  }
 
   async onModuleDestroy(): Promise<void> {
     if (this.pool) {
@@ -230,6 +238,7 @@ export class CatDessertService implements OnModuleDestroy {
     shopTitle: string;
     cats: number;
     dex: number;
+    options?: CallOptions;
   }) {
     const score = Math.max(0, Math.min(999999, Math.round(Number(params.score) || 0)));
     if (score <= 0) {
@@ -239,7 +248,10 @@ export class CatDessertService implements OnModuleDestroy {
     const dateKey = getBeijingDateKey();
     const dbDateKey = board === 2 ? dateKey : 'ALL';
     const playerId = String(params.playerId || 'guest-bakery').trim().slice(0, 128) || 'guest-bakery';
-    const shopName = String(params.shopName || '我的猫猫甜品屋').trim().slice(0, 12) || '我的猫猫甜品屋';
+    const shopName = await this.contentSafetyService.resolveSafeShopNameForRank(
+      params.shopName,
+      params.options,
+    );
     const shopTitle = String(params.shopTitle || '见习烘焙师').trim().slice(0, 12) || '见习烘焙师';
     const cats = Math.max(1, Math.min(6, Math.round(Number(params.cats) || 1)));
     const dex = Math.max(1, Math.min(20, Math.round(Number(params.dex) || 1)));
@@ -283,7 +295,7 @@ export class CatDessertService implements OnModuleDestroy {
       }
     }
 
-    return { ok: true, bestScore };
+    return { ok: true, bestScore, shopName };
   }
 
   async getLeaderboard(boardNum: number, playerId?: string) {

@@ -44,7 +44,7 @@ import {
   type CatDef,
   type GameState,
 } from '@/core';
-import type { RankListResponse } from '@/lib/cat-platform-adapter';
+import type { RankListResponse, ShopNameCensorResponse } from '@/lib/cat-platform-adapter';
 
 export type ModalType =
   | null
@@ -87,7 +87,7 @@ export interface GameModalsProps {
   onGuideItem: (itemId: string) => void;
   onSwitchRankTab: (tab: 1 | 2) => void;
   onConfirmSell: (idx: number) => void;
-  onSaveShopName: (name: string) => void;
+  onSaveShopName: (name: string) => Promise<ShopNameCensorResponse>;
   onSocialRefill: (kind: 'follow' | 'share') => void;
   onOpenSupply: () => void;
   onOpenPhoto: () => void;
@@ -142,10 +142,14 @@ export function GameModals(props: GameModalsProps) {
   } = props;
 
   const [nameDraft, setNameDraft] = useState(state.shopName);
+  const [nameSaving, setNameSaving] = useState(false);
+  const [nameError, setNameError] = useState('');
 
   useEffect(() => {
     if (modal === 'rename') {
       setNameDraft(state.shopName);
+      setNameSaving(false);
+      setNameError('');
     }
   }, [modal, state.shopName]);
 
@@ -817,27 +821,73 @@ export function GameModals(props: GameModalsProps) {
     }
 
     if (modal === 'rename') {
+      const handleSubmitName = async () => {
+        if (nameSaving) return;
+        const trimmed = nameDraft.trim();
+        if (!trimmed) {
+          setNameError('请输入 1~12 个字的店名');
+          return;
+        }
+        setNameSaving(true);
+        setNameError('');
+        try {
+          const res = await props.onSaveShopName(nameDraft);
+          if (!res.ok) {
+            if (res.status === 'rejected') {
+              // 命中风险词时立即清空输入草稿，确保风险内容不在界面滞留展示
+              setNameDraft('');
+            }
+            setNameError(res.message || '内容安全审核未通过，请修改后重试');
+          }
+        } finally {
+          setNameSaving(false);
+        }
+      };
+
       return (
-        <View className="flex flex-col gap-4 pb-2">
+        <View className="flex flex-col gap-3 pb-2">
           <Input
             value={nameDraft}
             maxlength={12}
+            disabled={nameSaving}
             confirmType="done"
             adjustPosition
             placeholder="输入你的法式甜品屋名字（限12字）"
             className="rounded-xl border border-[#D5BC9D] bg-[#FFFBF4] px-3 py-2 text-sm text-[#5B3E31]"
-            onInput={(e: any) => setNameDraft(String(e?.detail?.value ?? ''))}
-            onConfirm={() => props.onSaveShopName(nameDraft)}
+            onInput={(e: any) => {
+              setNameDraft(String(e?.detail?.value ?? ''));
+              if (nameError) setNameError('');
+            }}
+            onConfirm={() => void handleSubmitName()}
           />
-          <View className="flex flex-row gap-3">
-            <Button variant="outline" className="flex-1 rounded-xl border-[#D5BC9D]" onClick={onClose}>
+          {nameError ? (
+            <View className="rounded-xl border border-[#F07C8C] bg-[#FFEDF1] px-3 py-2">
+              <Text className="block text-xs font-semibold leading-relaxed text-[#B4233C]">
+                {nameError}
+              </Text>
+            </View>
+          ) : (
+            <Text className="block text-xs text-[#9C7A65]">
+              店名将用于拍立得打卡图、排行榜与好友串门展示，保存前将进行内容安全检测。
+            </Text>
+          )}
+          <View className="flex flex-row gap-3 pt-1">
+            <Button
+              variant="outline"
+              disabled={nameSaving}
+              className="flex-1 rounded-xl border-[#D5BC9D]"
+              onClick={() => {
+                if (!nameSaving) onClose();
+              }}
+            >
               取消
             </Button>
             <Button
+              disabled={nameSaving}
               className="flex-1 rounded-xl bg-[#E89B4C] text-white"
-              onClick={() => props.onSaveShopName(nameDraft)}
+              onClick={() => void handleSubmitName()}
             >
-              保存店名
+              {nameSaving ? '安全检测中...' : '保存店名'}
             </Button>
           </View>
         </View>
@@ -963,8 +1013,14 @@ export function GameModals(props: GameModalsProps) {
   }
 
   if (modal === 'rename') {
+    const handleCloseRenameSafe = () => {
+      if (!nameSaving) onClose();
+    };
     return (
-      <View className="fixed inset-0 z-[60] flex flex-col justify-center bg-black/50 px-5 pb-20" onClick={onClose}>
+      <View
+        className="fixed inset-0 z-[60] flex flex-col justify-center bg-black/50 px-5 pb-20"
+        onClick={handleCloseRenameSafe}
+      >
         <View
           className="flex flex-col rounded-2xl border-2 border-[#E5D3BC] bg-[#FDF6EC] px-4 pt-4 pb-5 shadow-2xl"
           onClick={(e) => e.stopPropagation()}
@@ -973,7 +1029,7 @@ export function GameModals(props: GameModalsProps) {
             <Text className="text-base font-bold text-[#5B3E31]">{title}</Text>
             <View
               className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3E6D3]"
-              onClick={onClose}
+              onClick={handleCloseRenameSafe}
             >
               <X size={16} color="#5B3E31" strokeWidth={2.2} />
             </View>

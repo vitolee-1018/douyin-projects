@@ -33,6 +33,20 @@ const SAVE_KEY_V2 = 'cbm_save_v2';
 const LEGACY_SAVE_KEY_V1 = 'cbm_save_v1';
 const HANDOFF_STORAGE_KEY = 'cbm_card_handoff_v1';
 const CLIENT_ID_KEY = 'cbm_client_id_v1';
+const VERIFIED_SHOP_NAME_KEY = 'cbm_verified_shop_name_v1';
+
+export const DEFAULT_SHOP_NAME = '我的猫猫甜品屋';
+export const DEFAULT_VISIT_SHOP_NAME = '好友的猫猫甜品屋';
+const MAX_SHOP_NAME_LENGTH = 12;
+
+export type ShopNameCensorStatus = 'passed' | 'rejected' | 'invalid' | 'unavailable';
+
+export interface ShopNameCensorResponse {
+  ok: boolean;
+  status: ShopNameCensorStatus;
+  shopName?: string;
+  message: string;
+}
 
 export type BakerySfxKey = 'spawn' | 'merge' | 'order' | 'pet' | 'unlock' | 'error';
 
@@ -171,6 +185,105 @@ export async function fetchRankBoard(board: 1 | 2): Promise<RankListResponse | n
   } catch (err) {
     console.warn('[cat-platform] fetchRankBoard failed:', err);
     return null;
+  }
+}
+
+// =========================================================
+// 3.5 自定义店名内容安全检测（平台 censorText 接口 + 本地校验状态标记）
+// =========================================================
+function stripControlChars(input: string): string {
+  let out = '';
+  for (const ch of input) {
+    const cp = ch.codePointAt(0) ?? 0;
+    const isControl =
+      (cp >= 0x0000 && cp <= 0x001f) ||
+      (cp >= 0x007f && cp <= 0x009f) ||
+      (cp >= 0x200b && cp <= 0x200f) ||
+      (cp >= 0x202a && cp <= 0x202e) ||
+      (cp >= 0x2060 && cp <= 0x206f) ||
+      cp === 0xfeff;
+    if (!isControl) out += ch;
+  }
+  return out;
+}
+
+export function sanitizeShopNameInput(raw: string): string {
+  const stripped = stripControlChars(String(raw ?? '')).replace(/\s+/g, ' ').trim();
+  if (!stripped) return '';
+  return Array.from(stripped).slice(0, MAX_SHOP_NAME_LENGTH).join('').trim();
+}
+
+export function isShopNameVerifiedLocally(shopName: string): boolean {
+  const clean = sanitizeShopNameInput(shopName);
+  if (!clean || clean === DEFAULT_SHOP_NAME) return true;
+  const saved = readStorageJson<string>(VERIFIED_SHOP_NAME_KEY);
+  return typeof saved === 'string' && saved === clean;
+}
+
+export function markVerifiedShopName(shopName: string): void {
+  const clean = sanitizeShopNameInput(shopName);
+  if (!clean) return;
+  writeStorageJson(VERIFIED_SHOP_NAME_KEY, clean);
+}
+
+export function clearVerifiedShopName(): void {
+  removeStorageSafe(VERIFIED_SHOP_NAME_KEY);
+}
+
+export async function censorShopName(rawShopName: string): Promise<ShopNameCensorResponse> {
+  const clean = sanitizeShopNameInput(rawShopName);
+  if (!clean) {
+    return {
+      ok: false,
+      status: 'invalid',
+      message: '请输入 1~12 个字的店名',
+    };
+  }
+
+  try {
+    const res = await Network.request<ShopNameCensorResponse>({
+      url: '/api/cat-dessert/shop-name/censor',
+      method: 'POST',
+      timeout: 6000,
+      data: {
+        shopName: clean,
+      },
+    });
+    const data = res?.data;
+    if (data?.ok === true && data.status === 'passed' && typeof data.shopName === 'string' && data.shopName.trim()) {
+      return {
+        ok: true,
+        status: 'passed',
+        shopName: data.shopName.trim(),
+        message: data.message || '内容安全检测通过',
+      };
+    }
+    if (data?.status === 'rejected') {
+      return {
+        ok: false,
+        status: 'rejected',
+        message: data.message || '店名包含违规或风险内容，暂不支持展示，请修改后重试',
+      };
+    }
+    if (data?.status === 'invalid') {
+      return {
+        ok: false,
+        status: 'invalid',
+        message: data.message || '请输入 1~12 个字的店名',
+      };
+    }
+    return {
+      ok: false,
+      status: 'unavailable',
+      message: data?.message || '内容安全审核暂未完成，请稍后重试',
+    };
+  } catch (err) {
+    console.warn('[cat-platform] censorShopName failed:', err);
+    return {
+      ok: false,
+      status: 'unavailable',
+      message: '内容安全审核暂未完成，请稍后重试',
+    };
   }
 }
 

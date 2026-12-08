@@ -11,7 +11,7 @@ export class LoggerMiddleware implements NestMiddleware {
 
     const relevantHeaders = {
       'x-tt-openid': headers['x-tt-openid'],
-      'x-dy-delegatetoken': headers['x-dy-delegatetoken'],
+      hasDelegateToken: Boolean(headers['x-dy-delegatetoken']),
     };
 
     this.logger.log(`→ ${method} ${originalUrl} query=${JSON.stringify(query)} headers=${JSON.stringify(relevantHeaders)}`);
