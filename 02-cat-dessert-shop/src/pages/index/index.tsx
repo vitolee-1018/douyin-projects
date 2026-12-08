@@ -88,11 +88,17 @@ import {
 import { useCanvas2D, useFrameScheduler } from '@/lib/canvas-game';
 import { getCanvasLocalPoint } from '@/lib/pointer';
 import {
+  DEFAULT_SHOP_NAME,
+  DEFAULT_VISIT_SHOP_NAME,
+  censorShopName,
+  clearVerifiedShopName,
   createBakeryAudioPlayer,
   enableShareMenuSafe,
   fetchRankBoard,
   followAwemeUserSafe,
+  isShopNameVerifiedLocally,
   loadGameState,
+  markVerifiedShopName,
   parseCardHandoff,
   saveGameState,
   setKeepScreenOnSafe,
@@ -288,14 +294,51 @@ export default function IndexPage() {
     enableShareMenuSafe();
     setKeepScreenOnSafe(true);
 
-    // 1. 检查好友串门快照
+    // 0. 存量本地存档店名未核验时先降级为默认安全名，异步核验通过后再恢复展示
+    if (s.shopName && s.shopName !== DEFAULT_SHOP_NAME && !isShopNameVerifiedLocally(s.shopName)) {
+      const candidateShopName = s.shopName;
+      s.shopName = DEFAULT_SHOP_NAME;
+      void censorShopName(candidateShopName).then((res) => {
+        if (!mountedRef.current) return;
+        if (res.ok && res.status === 'passed' && res.shopName) {
+          if (stateRef.current.shopName === DEFAULT_SHOP_NAME) {
+            stateRef.current.shopName = res.shopName;
+            markVerifiedShopName(res.shopName);
+            persistNow();
+            forceUiRefresh();
+          }
+        } else if (res.status === 'rejected') {
+          clearVerifiedShopName();
+          if (stateRef.current.shopName === DEFAULT_SHOP_NAME) {
+            persistNow();
+          }
+        }
+      });
+    }
+
+    // 1. 检查好友串门快照（先以默认安全名展示，经内容安全审核通过后再展示真实店名）
     const visitRaw = query?.visit;
     if (typeof visitRaw === 'string' && visitRaw.length > 0 && visitRaw.length <= 2400) {
       try {
         const parsed = parseVisitSnapshot(JSON.parse(decodeURIComponent(visitRaw)));
         if (parsed) {
-          setVisitData(parsed);
-          flashShopBark(`正在串门参观「${parsed.shopName}」，点猫咪可以隔空打招呼哦~`);
+          const rawVisitShopName = parsed.shopName;
+          setVisitData({ ...parsed, shopName: DEFAULT_VISIT_SHOP_NAME });
+          flashShopBark(`正在串门参观「${DEFAULT_VISIT_SHOP_NAME}」，点猫咪可以隔空打招呼哦~`);
+          if (
+            rawVisitShopName &&
+            rawVisitShopName !== DEFAULT_VISIT_SHOP_NAME &&
+            rawVisitShopName !== DEFAULT_SHOP_NAME
+          ) {
+            void censorShopName(rawVisitShopName).then((res) => {
+              if (!mountedRef.current) return;
+              if (res.ok && res.status === 'passed' && res.shopName) {
+                const verifiedName = res.shopName;
+                setVisitData((prev) => (prev ? { ...prev, shopName: verifiedName } : prev));
+                flashShopBark(`正在串门参观「${verifiedName}」，点猫咪可以隔空打招呼哦~`);
+              }
+            });
+          }
         }
       } catch (err) {
         console.warn('[cat-bakery] invalid visit snapshot:', err);
@@ -1738,18 +1781,29 @@ export default function IndexPage() {
           setModal(null);
           performSell(idx);
         }}
-        onSaveShopName={(raw) => {
-          const clean = raw.trim().slice(0, 12);
-          if (!clean) {
-            audioRef.current.play('error');
-            showToastSafe('店名不能为空哦~');
-            return;
+        onSaveShopName={async (raw) => {
+          const res = await censorShopName(raw);
+          if (!mountedRef.current) return res;
+          if (res.ok && res.status === 'passed' && res.shopName) {
+            const safeName = res.shopName;
+            const cur = stateRef.current;
+            cur.shopName = safeName;
+            markVerifiedShopName(safeName);
+            persistNow();
+            if (cur.starSum > 0) {
+              syncRank(1, cur.starSum);
+            }
+            if (cur.daily.done && cur.daily.score > 0) {
+              syncRank(2, cur.daily.score);
+            }
+            showToastSafe(`店名已更新为「${safeName}」`, 'success');
+            forceUiRefresh();
+            closeModal();
+            return res;
           }
-          s.shopName = clean;
-          persistNow();
-          showToastSafe(`店名已更新为「${clean}」`, 'success');
-          forceUiRefresh();
-          closeModal();
+          audioRef.current.play('error');
+          showToastSafe(res.message || '内容安全审核未通过，请修改后重试');
+          return res;
         }}
         onSocialRefill={async (kind) => {
           if (s.en >= MAX_ENERGY) {
