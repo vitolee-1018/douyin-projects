@@ -332,21 +332,29 @@ export default function IndexPage() {
     if (!taro || !cardData) return;
     const init = cardData.views.initial;
     const res = cardData.views.result;
-    persistHandoff(res.finalItemId, res.finalItemName, 2);
+    const completedSteps = phase === 'result' ? 2 : stepIdx;
 
-    const path =
-      `pages/index/index?handoff=1` +
-      `&date=${encodeURIComponent(init.dateKey)}` +
-      `&item=${encodeURIComponent(res.finalItemId)}` +
-      `&steps=2` +
-      `&star=${encodeURIComponent(String(res.rewardStar))}` +
-      `&en=${encodeURIComponent(String(res.rewardEnergy))}` +
-      `&cat=${encodeURIComponent(String(init.featuredCatId))}`;
+    let path = 'pages/index/index';
+    if (completedSteps > 0) {
+      const targetItemId = completedSteps >= 2 ? res.finalItemId : init.steps[0].resultId;
+      const targetItemName = completedSteps >= 2 ? res.finalItemName : init.steps[0].resultName;
+      const bonusStar = completedSteps >= 2 ? res.rewardStar : 8;
+      const bonusEnergy = completedSteps >= 2 ? res.rewardEnergy : 8;
+      persistHandoff(targetItemId, targetItemName, completedSteps);
+      path =
+        `pages/index/index?handoff=1` +
+        `&date=${encodeURIComponent(init.dateKey)}` +
+        `&item=${encodeURIComponent(targetItemId)}` +
+        `&steps=${encodeURIComponent(String(completedSteps))}` +
+        `&star=${encodeURIComponent(String(bonusStar))}` +
+        `&en=${encodeURIComponent(String(bonusEnergy))}` +
+        `&cat=${encodeURIComponent(String(init.featuredCatId))}`;
+    }
 
     void navigateToMiniProgram(taro, { path }).catch((err) => {
       console.warn('[cat-bakery-card] navigateToMiniProgram failed:', err);
     });
-  }, [cardData, persistHandoff]);
+  }, [cardData, persistHandoff, phase, stepIdx]);
 
   const initialView = cardData?.views.initial;
   const resultView = cardData?.views.result;
@@ -530,11 +538,30 @@ export default function IndexPage() {
         )}
       </View>
 
-      {ready && resultView && phase === 'result' ? (
-        <View className="widget-footer cat-result-footer">
+      {ready && resultView ? (
+        <View
+          className={
+            phase === 'result'
+              ? 'widget-footer cat-result-footer'
+              : 'widget-footer cat-result-footer cat-play-footer'
+          }
+        >
           <View className="cat-footer-actions">
-            <View className="cat-primary-btn" onClick={handleEnterShop}>
-              <Text className="cat-primary-btn-text">领迎新礼进店</Text>
+            <View
+              className={
+                phase === 'result' ? 'cat-primary-btn' : 'cat-primary-btn cat-primary-btn-compact'
+              }
+              onClick={handleEnterShop}
+            >
+              <Text
+                className={
+                  phase === 'result'
+                    ? 'cat-primary-btn-text'
+                    : 'cat-primary-btn-text cat-primary-btn-text-compact'
+                }
+              >
+                {phase === 'result' ? '领迎新礼进店' : '直接进店开烤'}
+              </Text>
             </View>
           </View>
         </View>

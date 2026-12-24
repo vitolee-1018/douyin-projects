@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text } from '@tarojs/components';
 import { useCardTaro, useDidShow, useLoad, useReady } from '@tarojs/taro';
+import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard';
 import {
   extractOpenCardLoadData,
   resolveCardData,
@@ -31,6 +32,7 @@ export default function IndexPage() {
   const miniAppPreloadAttemptedRef = useRef(false);
   const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readyFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigatingAtRef = useRef(0);
 
   const [cardData, setCardData] = useState<CardData | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -215,6 +217,23 @@ export default function IndexPage() {
     },
     [cardData, correctCount, locked, saveWarmupHandoff, stepIdx],
   );
+
+  const handleEnterLanding = useCallback(() => {
+    const now = Date.now();
+    if (now - navigatingAtRef.current < 1000) return;
+    navigatingAtRef.current = now;
+    const taro = taroRef.current;
+    if (!taro) return;
+    if (cardData) {
+      const tiers = cardData.views.result.previewTiers;
+      const matched = tiers[Math.min(Math.max(0, tiers.length - 1), correctCount)] || tiers[0];
+      const completed = phase === 'result' ? cardData.views.initial.steps.length : stepIdx;
+      saveWarmupHandoff(correctCount, phase === 'result' ? matched.title : '热身进行中', completed);
+    }
+    void navigateToMiniProgram(taro, { path: 'pages/index/index' }).catch((err) => {
+      console.warn('[color-card] navigateToMiniProgram failed:', err);
+    });
+  }, [cardData, correctCount, phase, saveWarmupHandoff, stepIdx]);
 
   const initialView = cardData?.views.initial;
   const resultView = cardData?.views.result;
@@ -421,6 +440,16 @@ export default function IndexPage() {
           <Text className={feedbackText ? (feedbackOk ? 'cc-footer-ok' : 'cc-footer-err') : 'cc-footer-hint'}>
             {feedbackText || activeStep.failHint}
           </Text>
+        </View>
+      ) : null}
+
+      {isReadyQuiz ? (
+        <View className="cc-cta-footer">
+          <View className="cc-cta-btn" onClick={handleEnterLanding}>
+            <Text className="cc-cta-btn-text">
+              {phase === 'result' ? '进入30秒完整挑战' : '直接开测30秒完整版'}
+            </Text>
+          </View>
         </View>
       ) : null}
     </View>

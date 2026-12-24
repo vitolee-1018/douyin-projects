@@ -514,3 +514,33 @@
   line-height: 16px;
   text-align: center;
 }
+
+/* 唯一落地页跳转入口按钮（全状态唯一，紧凑高对比） */
+.cc-cta-footer {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 0 0 auto;
+  padding-top: 8px;
+}
+
+.cc-cta-btn {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background-image: linear-gradient(90deg, #f3d285 0%, #e5b75a 100%);
+  border: 1px solid rgba(255, 245, 214, 0.72);
+  box-shadow: 0 4px 12px rgba(24, 8, 12, 0.28);
+}
+
+.cc-cta-btn-text {
+  color: #3a1419;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}

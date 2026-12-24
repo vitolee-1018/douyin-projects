@@ -726,3 +726,16 @@
   line-height: 19px;
   text-shadow: 0 1px 1px rgba(130, 56, 8, 0.45);
 }
+
+.cat-play-footer {
+  padding-top: 8px;
+}
+
+.cat-primary-btn-compact {
+  height: 36px;
+}
+
+.cat-primary-btn-text-compact {
+  font-size: 13px;
+  line-height: 18px;
+}
