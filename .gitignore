@@ -11,6 +11,7 @@ dist-*/
 
 # Interest-card CLI local runtime artifacts, caches & auto-installed official skills
 .dycard/
+.artifacts/
 .agents/
 .claude/
 .cursor/
