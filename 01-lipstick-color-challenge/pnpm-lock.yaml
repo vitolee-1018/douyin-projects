@@ -21,8 +21,8 @@ importers:
   .:
     dependencies:
       '@open-dy/lucide-taro':
-        specifier: ^0.1.18
-        version: 0.1.18(@tarojs/components@4.2.0(@tarojs/helper@4.2.0)(@types/react@18.3.31)(postcss@8.5.32)(rollup@3.30.0)(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)))(react@18.3.1)
+        specifier: ^0.1.19
+        version: 0.1.19(@tarojs/components@4.2.0(@tarojs/helper@4.2.0)(@types/react@18.3.31)(postcss@8.5.32)(rollup@3.30.0)(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)))(react@18.3.1)
       '@open-dy/vibecoding-sdk-taro':
         specifier: ^0.1.33
         version: 0.1.33(1a3f0f035eb70ac71edd1bcaae6ceb8d)
@@ -94,8 +94,8 @@ importers:
         specifier: ^9.18.0
         version: 9.39.5
       '@open-dy/vibecoding-cli':
-        specifier: ^0.1.51
-        version: 0.1.51(@open-dy/vibecoding-sdk-taro@0.1.33(1a3f0f035eb70ac71edd1bcaae6ceb8d))(@types/node@18.19.130)
+        specifier: ^0.1.52
+        version: 0.1.52(@open-dy/vibecoding-sdk-taro@0.1.33(1a3f0f035eb70ac71edd1bcaae6ceb8d))(@types/node@18.19.130)
       '@tailwindcss/postcss':
         specifier: ^4.2.1
         version: 4.3.4
@@ -2236,15 +2236,15 @@ packages:
   '@open-dy/ai_coding_sdk@1.0.27':
     resolution: {integrity: sha512-Bsx98V0gHZYn+WCMpB3Rbt3Luq5cDeLICdZBr0++Pfs0QVpXWDGP82IYlkWtHV9iLc8of6H0Cm9rGUKxVmPXAw==}
 
-  '@open-dy/lucide-taro@0.1.18':
-    resolution: {integrity: sha512-/oMiSAZGrSYs0bOoF20DvHLmgkkDGyF9ZMWnm1znkAEGNLhcGWCkflbOHZeGZDs76gJtt8vKGjZi3tg8RrtSjA==}
+  '@open-dy/lucide-taro@0.1.19':
+    resolution: {integrity: sha512-J60tnWaG1TTp5qMw3GfnCUKOY2Vb1YvCjlA8AIXjx2lxDhGSk05CNcTX+N1XVMSL6lRc3RdcNUZ7OCF3ydVg2g==}
     hasBin: true
     peerDependencies:
       '@tarojs/components': ^4.2.0
       react: ^18.0.0
 
-  '@open-dy/vibecoding-cli@0.1.51':
-    resolution: {integrity: sha512-njZmbmyo7XXMSUNczi8eHGLEofa4wqkUzuzeVVaoXVyRhPUcvhaK7vQhxkkHeSnUGraEAUmSDxljLHq6TQQFag==}
+  '@open-dy/vibecoding-cli@0.1.52':
+    resolution: {integrity: sha512-4TVQJJ7tXWMu/uRD5zNHXLlCgkPhLxwNYeLYS5VifAVs9xndCk8NtIs96vPnb+7H97fHrRC/YzRmEycNXViwkQ==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -3442,6 +3442,11 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
+  acorn@8.19.2:
+    resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
+    engines: {node: '>=0.4.0'}
+    hasBin: true
+
   adm-zip@0.5.18:
     resolution: {integrity: sha512-ufJnssQGbxzLNS1Ho9bCtX4rQKCCvoVuDLHoJyc3F9dOGDB4BkWs2Ci0kv53lqocAEQ/Cbi+I2XCsNYGqVYqng==}
     engines: {node: '>=12.0'}
@@ -3741,8 +3746,15 @@ packages:
   brace-expansion@2.1.7:
     resolution: {integrity: sha512-uZbew1NqdmPDTMJ8ah1y+b+9QEJrfkXFk3RcTQw3X0jW/xRUvFKsg1CfQdSYGdTbXZWExtU3J3ccxtnfw1Fi0g==}
 
+  brace-expansion@2.1.8:
+    resolution: {integrity: sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==}
+
   brace-expansion@5.0.12:
     resolution: {integrity: sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==}
+    engines: {node: 20 || >=22}
+
+  brace-expansion@5.1.6:
+    resolution: {integrity: sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==}
     engines: {node: 20 || >=22}
 
   braces@3.0.3:
@@ -4363,8 +4375,8 @@ packages:
     resolution: {integrity: sha512-PPnnSJq3azKOIewXR/uppBV/6h98dprBJ/WaQ9Qgj10xX1lJLNfg+XShpbsrSqcDSy2yYYyhfXM1wWhftqgyzw==}
     engines: {node: '>=10.13.0'}
 
-  enhanced-resolve@5.27.2:
-    resolution: {integrity: sha512-Cpp3nuaI7ZdgEsvVP6zzk08uxrfGTSUnDwijv6PZfe8qHjcUYv5X9bJF71WTt5HwOeaeVandf9zACK4jcWroNw==}
+  enhanced-resolve@5.27.3:
+    resolution: {integrity: sha512-2NjfiEb9rnQdwYRribMsOKy+XV7pCs4tMw3Irqmdfw6re4dHxGdTkrbdXH54kdkOy2SOPN191ORPDpWN4K9zQQ==}
     engines: {node: '>=10.13.0'}
 
   entities@4.5.0:
@@ -4824,6 +4836,10 @@ packages:
 
   form-data@4.0.6:
     resolution: {integrity: sha512-vKatAh4SlVfgbv+YtmhiRjhEMJsYpsG1Y2rMQtR+SVSbytsSD1YGzDIcrAJmdFec88u/+VoGmxnl+80gL1tRCQ==}
+    engines: {node: '>= 6'}
+
+  form-data@4.0.7:
+    resolution: {integrity: sha512-ih1mhUKO67ZUiadFzRnVmvt++G5h/Cvz2+NBUrxB9ll8z89J3sTnvxRWFXPNttCUE0+XYUnWm8zrBx2xJ89J5g==}
     engines: {node: '>= 6'}
 
   forwarded@0.2.0:
@@ -6816,8 +6832,8 @@ packages:
     resolution: {integrity: sha512-pN/yOAvcC+5rQ5nERGuwrjLlYvLTbCibnZ1I7B1LaiAz9BRBlE9GMgE/eqV30P7aJQUf7Ddimy/RsbYO/GrVGg==}
     engines: {node: '>= 10.13.0'}
 
-  schema-utils@4.8.6:
-    resolution: {integrity: sha512-p1AakpIb7UaoNejuUDx3I4Szh1rRrTurfbHpdyeUvOLWeZ+2D93xepCWWb1bhA9l/Ca0msnHIxtRAVXknESeHA==}
+  schema-utils@4.8.7:
+    resolution: {integrity: sha512-TL0+BLZQMYoG5cSl7jn7SnQKYXMZPrffVBvvQHI47awo/mYo708xdEepGvK6LZ+Y1in9lo7EfcrO7R//OQifZQ==}
     engines: {node: '>= 10.13.0'}
     hasBin: true
     peerDependencies:
@@ -7082,8 +7098,8 @@ packages:
   string_decoder@1.1.1:
     resolution: {integrity: sha512-n/ShnvDi6FHbbVfviro+WojiFzv+s8MPMHBczVePfUpDJLwoLT0ht1l4YwBCbi8pJAveEEdnkHyPyTP/mzRfwg==}
 
-  string_decoder@1.3.0:
-    resolution: {integrity: sha512-hkRX8U1WjJFd8LsDJ2yQ/wWWxaopEsABU1XfkM8A+j0+85JAGppt16cr1Whg6KIbb4okU6Mql6BOj+uup/wKeA==}
+  string_decoder@1.4.0:
+    resolution: {integrity: sha512-r8azg21Y67ckRmeG0hHol5CeDXMs4ZFkFT6eXMO39hX7khvJcopBcYTCeWZ0rQXkMoPh8lVdbjmsOMGL8krxRQ==}
 
   strip-ansi@6.0.1:
     resolution: {integrity: sha512-Y38VPSHcqkFrCpFnQ9vuSXmquuv5oXOKpGeT6aGrr3o3Gc9AlVa6JBfUSOCnbxGGZF+/0ooI7KrPuUSztUdU5A==}
@@ -7568,8 +7584,8 @@ packages:
       terser:
         optional: true
 
-  watchpack@2.6.4:
-    resolution: {integrity: sha512-5H3Tce2GfzWbcr9VnSqyak2whFaONw4BdmI5BDnMXold4qSlCFd64XaMQESRh2vkDKmdUkv6rUo17UvZ9f9nXw==}
+  watchpack@2.8.1:
+    resolution: {integrity: sha512-mZ6sbis7A4vftGDR/uoFvAveEMnang//rKk2WB0B34GtXt+p6yMS7lx23s7BozLpFRPlvHoLhjgI6CXns7w5Pg==}
     engines: {node: '>=10.13.0'}
 
   wcwidth@1.0.1:
@@ -7596,8 +7612,8 @@ packages:
     resolution: {integrity: sha512-PdUhbCycwEgiS1hB/FBDksWKg/ashAIuJKqwdbPn8/dFVgU5LxQiBvG0js6VRRIzPujMrStYCczywp82P0KWng==}
     engines: {node: '>=10.13.0'}
 
-  webpack-sources@3.7.1:
-    resolution: {integrity: sha512-mcxs7A2LsEdwsNqQburqS4QHPR2Ca3NGplUakn6J5GPQvnVZ4oD4IM4FJcT3f8AVN2e2EsjuIVxKj4rorHvyuQ==}
+  webpack-sources@3.8.1:
+    resolution: {integrity: sha512-OjcooOB+EABwfODAWGMN+SU8RLET9q1maeasrRq1gHprkMwRV0N6xwEOrZsHyZPuNFBaY6StBn9TZUIOgXPHig==}
     engines: {node: '>=10.13.0'}
 
   webpack@5.106.2:
@@ -9695,12 +9711,12 @@ snapshots:
 
   '@open-dy/ai_coding_sdk@1.0.27': {}
 
-  '@open-dy/lucide-taro@0.1.18(@tarojs/components@4.2.0(@tarojs/helper@4.2.0)(@types/react@18.3.31)(postcss@8.5.32)(rollup@3.30.0)(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)))(react@18.3.1)':
+  '@open-dy/lucide-taro@0.1.19(@tarojs/components@4.2.0(@tarojs/helper@4.2.0)(@types/react@18.3.31)(postcss@8.5.32)(rollup@3.30.0)(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)))(react@18.3.1)':
     dependencies:
       '@tarojs/components': 4.2.0(@tarojs/helper@4.2.0)(@types/react@18.3.31)(postcss@8.5.32)(rollup@3.30.0)(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32))
       react: 18.3.1
 
-  '@open-dy/vibecoding-cli@0.1.51(@open-dy/vibecoding-sdk-taro@0.1.33(1a3f0f035eb70ac71edd1bcaae6ceb8d))(@types/node@18.19.130)':
+  '@open-dy/vibecoding-cli@0.1.52(@open-dy/vibecoding-sdk-taro@0.1.33(1a3f0f035eb70ac71edd1bcaae6ceb8d))(@types/node@18.19.130)':
     dependencies:
       '@babel/parser': 7.29.12
       adm-zip: 0.5.18
@@ -10949,9 +10965,9 @@ snapshots:
       mime-types: 3.0.2
       negotiator: 1.1.0
 
-  acorn-import-phases@1.0.4(acorn@8.19.0):
+  acorn-import-phases@1.0.4(acorn@8.19.2):
     dependencies:
-      acorn: 8.19.0
+      acorn: 8.19.2
 
   acorn-jsx@5.3.2(acorn@8.19.0):
     dependencies:
@@ -10962,6 +10978,8 @@ snapshots:
       acorn: 8.19.0
 
   acorn@8.19.0: {}
+
+  acorn@8.19.2: {}
 
   adm-zip@0.5.18: {}
 
@@ -11353,7 +11371,15 @@ snapshots:
     dependencies:
       balanced-match: 1.0.2
 
+  brace-expansion@2.1.8:
+    dependencies:
+      balanced-match: 1.0.2
+
   brace-expansion@5.0.12:
+    dependencies:
+      balanced-match: 4.0.4
+
+  brace-expansion@5.1.6:
     dependencies:
       balanced-match: 4.0.4
 
@@ -12026,7 +12052,7 @@ snapshots:
       graceful-fs: 4.2.11
       tapable: 2.3.3
 
-  enhanced-resolve@5.27.2:
+  enhanced-resolve@5.27.3:
     dependencies:
       graceful-fs: 4.2.12
       tapable: 2.3.6
@@ -12756,6 +12782,14 @@ snapshots:
       webpack: 5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)
 
   form-data@4.0.6:
+    dependencies:
+      asynckit: 0.4.0
+      combined-stream: 1.0.8
+      es-set-tostringtag: 2.1.0
+      hasown: 2.0.4
+      mime-types: 2.1.35
+
+  form-data@4.0.7:
     dependencies:
       asynckit: 0.4.0
       combined-stream: 1.0.8
@@ -13694,7 +13728,7 @@ snapshots:
   minimatch@11.0.4:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.0.3
-      brace-expansion: 5.0.12
+      brace-expansion: 5.1.6
 
   minimatch@3.1.5:
     dependencies:
@@ -13702,11 +13736,11 @@ snapshots:
 
   minimatch@5.1.9:
     dependencies:
-      brace-expansion: 2.1.7
+      brace-expansion: 2.1.8
 
   minimatch@7.4.9:
     dependencies:
-      brace-expansion: 2.1.7
+      brace-expansion: 2.1.8
 
   minimatch@9.0.9:
     dependencies:
@@ -14598,7 +14632,7 @@ snapshots:
   readable-stream@3.6.2:
     dependencies:
       inherits: 2.0.4
-      string_decoder: 1.3.0
+      string_decoder: 1.4.0
       util-deprecate: 1.0.2
 
   readdir-glob@1.1.3:
@@ -14813,7 +14847,7 @@ snapshots:
       ajv: 6.15.0
       ajv-keywords: 3.5.2(ajv@6.15.0)
 
-  schema-utils@4.8.6(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)):
+  schema-utils@4.8.7(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)):
     dependencies:
       '@types/json-schema': 7.0.15
       ajv: 8.20.0
@@ -15155,7 +15189,7 @@ snapshots:
     dependencies:
       safe-buffer: 5.1.2
 
-  string_decoder@1.3.0:
+  string_decoder@1.4.0:
     dependencies:
       safe-buffer: 5.2.1
 
@@ -15329,7 +15363,7 @@ snapshots:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       jest-worker: 27.5.1
-      schema-utils: 4.8.6(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32))
+      schema-utils: 4.8.7(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32))
       terser: 5.51.2
       webpack: 5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)
     optionalDependencies:
@@ -15340,7 +15374,7 @@ snapshots:
   terser@5.26.0:
     dependencies:
       '@jridgewell/source-map': 0.3.11
-      acorn: 8.19.0
+      acorn: 8.19.2
       commander: 2.20.3
       source-map-support: 0.5.21
 
@@ -15462,7 +15496,7 @@ snapshots:
       easy-table: 1.2.0
       fast-glob: 3.3.2
       folder-hash: 4.1.4
-      form-data: 4.0.6
+      form-data: 4.0.7
       fs-extra: 10.1.0
       inquirer: 8.2.7(@types/node@18.19.130)
       node-machine-id: 1.1.12
@@ -15717,7 +15751,7 @@ snapshots:
       sass: 1.107.1
       terser: 5.51.2
 
-  watchpack@2.6.4:
+  watchpack@2.8.1:
     dependencies:
       graceful-fs: 4.2.12
 
@@ -15769,7 +15803,7 @@ snapshots:
 
   webpack-sources@3.7.0: {}
 
-  webpack-sources@3.7.1: {}
+  webpack-sources@3.8.1: {}
 
   webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32):
     dependencies:
@@ -15779,11 +15813,11 @@ snapshots:
       '@webassemblyjs/ast': 1.14.1
       '@webassemblyjs/wasm-edit': 1.14.1
       '@webassemblyjs/wasm-parser': 1.14.1
-      acorn: 8.19.0
-      acorn-import-phases: 1.0.4(acorn@8.19.0)
+      acorn: 8.19.2
+      acorn-import-phases: 1.0.4(acorn@8.19.2)
       browserslist: 4.29.5
       chrome-trace-event: 1.0.4
-      enhanced-resolve: 5.27.2
+      enhanced-resolve: 5.27.3
       es-module-lexer: 2.3.2
       eslint-scope: 5.1.1
       events: 3.3.0
@@ -15792,11 +15826,11 @@ snapshots:
       loader-runner: 4.3.2
       mime-db: 1.54.0
       neo-async: 2.6.2
-      schema-utils: 4.8.6(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32))
+      schema-utils: 4.8.7(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32))
       tapable: 2.3.6
       terser-webpack-plugin: 5.6.1(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32)(webpack@5.106.2(@swc/core@1.3.96)(lightningcss@1.33.0)(postcss@8.5.32))
-      watchpack: 2.6.4
-      webpack-sources: 3.7.1
+      watchpack: 2.8.1
+      webpack-sources: 3.8.1
     transitivePeerDependencies:
       - '@minify-html/node'
       - '@swc/core'
