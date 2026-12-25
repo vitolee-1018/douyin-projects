@@ -36,12 +36,12 @@
 | **容器 API 调用** | 在卡面直接调用全局 `Taro.xxx` 或 `tt.xxx` | OpenCard（OpenLynx）内**严禁**裸调 root `Taro` 或 `tt`，全部经组件顶层 `useCardTaro((taro) => ...)` 获取实例 |
 | **响应式与排版** | CSS `@media`、`w-[340px]` 固定像素任意值 | OpenCard 严禁 `@media`、严禁纵向滚动与拖拽 move 手势；落地页优先标准 TailwindCSS 类，避免固定 `px` 任意值，善用 `flex` 与相对高度 |
 | **宿主顶部避让** | 写死 `padding-top: 44px` | 复用 `useCustomNavLayout` / `CustomNavSpace` 在 `useReady` 和 `useDidShow` 动态测量状态栏与胶囊高度 |
-| **宿主标题与按钮** | 在页面内再写一遍卡片名和跳转按钮 | 宿主已渲染顶部标题与底部 `Button` CTA，卡面内部严禁重复同义标题、Tag 或按钮 |
+| **宿主标题与按钮** | 在页面内再写一遍卡片名，或在按钮数量上随意增删 | 传统卡面不重复宿主已渲染的顶部标题与底部主按钮；**个人页作品（`cardType: "post"`）**无底部 TabBar，所有业务态内必须严格保持**精确 1 个**进落地页 `navigateToMiniProgram` 按钮，且给胶囊/按钮加 `box-sizing: border-box; max-width: 100%` 防窄屏溢出 |
 
 ### 3.2 生命周期与首屏数据加载协调 `[平台特有 · 抖音兴趣卡/小程序][已验证实践]`
-1. **卡面（OpenCard）预取数据竞态防护**：
+1. **卡面（OpenCard）预取数据零延迟消费**：
    - 首屏优先消费宿主注入的 `stateData` → `userInitialData`，两者皆空时才回退请求 `ALL /api/dy_card/data`。
-   - **关键细节**：`useLoad`（带宿主预取数据）与 `useCardTaro` / `useReady` 的触发顺序在极端容器下可能反转。不要在 `useReady` 同步强行发兜底请求，应设置约 **120ms 延迟兜底定时器**（一旦 `useLoad` 到达即取消该定时器），避免抢跑跳过宿主预取数据。
+   - **关键优化**：在 `useLoad` 收到宿主预取数据时应**立即同步写入状态渲染**，不要等待 `taroRef` 就绪，也不要人为阻塞首屏。仅当 `useLoad` 与 `useReady` 均未拿到预取数据时，再通过一次性防重复标记（`didInitRef`）触发轻量回退请求，避免空等 120ms 拖慢首屏出现时机。
 2. **卡面跳落地页预加载强制规范**：
    - 若卡面代码中存在跳转落地页逻辑，必须在 `useReady` 与 `useDidShow` 均完成之后执行一次 `taro.preloadMiniApp(...)`，并在卸载前做好幂等标记（只触发一次）。
 3. **落地页条件渲染 Canvas 的生命周期**：
@@ -52,25 +52,27 @@
 
 ### 3.3 双端状态交接规范（卡面 → 落地页）`[平台特有 · 抖音兴趣卡/小程序][已验证实践]`
 - **双通道交接**：落地页 `useLoad(query)` 解析路由参数（如 `mode`、`pkSeed`、`pkTarget`、`family`），同时读取约定键名的本地 Storage 承接卡面热身进度（附带 `dateKey` 或时间戳防隔日脏数据生效）。
-- **每步落盘**：卡面热身每完成一步即更新 Storage，确保玩家无论在热身中途还是热身结束后点击宿主底部原生 CTA，进入落地页都能无缝继承状态。
+- **每步落盘**：卡面热身每完成一步即更新 Storage，确保玩家无论在热身中途还是热身结束后跳转落地页，都能无缝继承状态。
 
 ### 3.4 视口、短槽位与包体资源红线 `[平台特有 · 抖音兴趣卡/小程序][已验证实践]`
-- **OpenCard 短槽位适配**：必须同时在 **343×436（标准槽）** 与 **300px 极短槽高** 下 0 溢出、0 裁边、指尖热区 ≥ 44px；文案单行截断，主视觉高度按 `vh` 弹性压缩。
-- **单图与静态资产预算**：
-  - 除平台生成的 9:16 背景图外，工程内单张图片严控 **< 100 KB**；
-  - 禁止将大图 Base64 内联进 JS/CSS；
+- **OpenCard 短槽位与窄屏防溢出**：必须同时在 **343×436（标准槽）** 与 **300px 极短槽高** 下 0 溢出、0 裁边、指尖热区 ≥ 44px；文案单行截断，所有胶囊/副提示条须加 `box-sizing: border-box; max-width: 100%` 并限制字数，避免触发“按钮文字截断/溢出”审核驳回。
+- **单图、音频与依赖体积预算**：
+  - 除平台生成的 9:16 背景图与作品封面外，工程内单张图片严控 **< 100 KB**；
+  - 禁止将大图或 WAV 短音效以 Base64 内联进 JS/CSS；短音效统一转码轻量化 MP3 并通过 `transfer-file` 上传至平台 CDN；
+  - 严禁在落地页引入整包图标库或未使用的大型 UI 封装库，优先使用轻量原生节点或 Canvas，保持 `vendors.js` 与样式表极简；
   - 卡片图标需 ≥ 200×200px 清晰方图；
-  - `feed/feed-card.json` 中的 `BgMusicUrl` 为 Schema 必填合法 HTTPS 链接（留空会导致校验失败）。
+  - `feed/feed-card.json` 中的 `BgMusicUrl` 为 Schema 必填合法 HTTPS 链接，建议压至 **< 400 KB**（单声道 48–64kbps MP3），避免首开下载数 MB 音频阻塞网络。
 - **背景图四步合规流**：本地仅产出 1 张无文字、无水印的 **16:9 横图** → 上传临时目录交平台 Agent 自动取主色、延展 9:16 算色遮罩并上传 CDN → 回填 `CardBackgroundUrl` 与 `PrimaryColor` → 删除本地临时目录。
-- **服务域红线**：常规互动小游戏保持在 **开放域（`serviceDomain: "open"`）**，避免误接高敏封闭域 OpenAPI 导致丧失外网/写库能力。
+- **服务域与个人页部署红线**：常规互动小游戏保持在 **开放域（`serviceDomain: "open"`）**；发布个人页作品（`cardType: "post"`）须在 `config/card-routing.json` 配齐 `server_deploy_mode` 与 `serverArtifacts`，且 `opencard/config/index.ts` 的 `terser` 需保留 `reserved: ['tt']`。
 
-### 3.5 CLI 校验、预览与发布闭环 `[平台特有 · 抖音兴趣卡/小程序][已验证实践]`
+### 3.5 CLI 校验、封面、预检与发布闭环（`0.1.22+`）`[平台特有 · 抖音兴趣卡/小程序][已验证实践]`
 推荐把以下固定顺序固化为每次版本交付的铁律：
-1. **本地逻辑与同步自检**：运行核心引擎单测 + `node scripts/sync-shared.mjs --check`。
-2. **推送与全量构建校验**：`interest-card-cli push` → `interest-card-cli verify --full`（必须 exit 0）。
-3. **沙箱浏览器实测与截图审查**：`interest-card-cli browser open` → `shot` / `act` 验证首屏、操作态、结果页、短槽位无报错且视觉达标，结束务必关闭会话。
-4. **日志与发布预检**：`interest-card-cli logs --errors --json` 确认为空 → `interest-card-cli publish check` 确认所有必检项 `canSubmit: true`。
-5. **真机扫码预览与提审**：通过 `preview` 扫二维码真机验证音频、震动、手势流畅度后，再执行 `publish submit`；若发现线上阻断问题，及时 `review withdraw` 或回滚重提。
+1. **开工先查 CLI 版本**：确认 `@open-dy/interest-card-cli` 为最新版，避免使用过时校验规则。
+2. **本地逻辑与同步自检**：运行核心引擎单测 + `node scripts/sync-shared.mjs --check`。
+3. **推送、全量校验与云端预检**：`interest-card-cli push` → `interest-card-cli verify --full` → `interest-card-cli precheck --json`（产出 24h 有效预检回执；若遇 `CARD_PRECHECK_DIRTY_SANDBOX` 锁文件变动，再 `push` 一次后重试）。
+4. **个人页作品封面（首次绑定前）**：通过 `interest-card-cli cover anchor / outpaint-guide / inspect-candidate / save` 完成 1080×1920 竖版封面制作，并肉眼复核网格图 `_grid.png` 确认无乱码文字与安全区压边。
+5. **沙箱浏览器实测与真机扫码**：`interest-card-cli browser open` → `shot` / `act` 验证首屏、操作态、结果页、短槽位无报错且视觉达标，结束关闭会话；核对 `logs --errors --json` 为空，并走 `preview` 真机实测。
+6. **串行提审与分批看数**：`publish check --json` 通过后执行 `publish submit --json`（多张卡提审须**严格串行**，避免并发轮询触发 `confirm/poll` 429 限流）；上线后通过 `data metrics --metrics a,b,c,d` 分批拉取 3–4 个指标跟踪漏斗。
 
 ---
 
