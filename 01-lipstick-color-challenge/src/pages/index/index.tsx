@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Canvas, ScrollView } from '@tarojs/components';
 import { useShareAppMessage } from '@tarojs/taro';
 import { CustomNavSpace } from '@/components/custom-nav-space';
+import { GameCountdownHud } from '@/components/game-countdown-hud';
 import { UiButton } from '@/components/ui/button';
 import { useCustomNavLayout } from '@/hooks/use-custom-nav-layout';
 import { useCanvas2D } from '@/lib/canvas-game';
@@ -19,7 +20,6 @@ import {
   LIPSTICK_SHADES,
   RANK_TIERS,
   SHADE_FAMILIES,
-  TIME_INIT,
   formatDateBadge,
   getBeijingDateKey,
   getMatrixDifficultyLabel,
@@ -29,18 +29,12 @@ import {
   type LipstickShade,
 } from '@/core';
 
-import sfxTap from '@/assets/audio/tap.wav';
-import sfxCorrect from '@/assets/audio/correct.wav';
-import sfxFever from '@/assets/audio/fever.wav';
-import sfxWrong from '@/assets/audio/wrong.wav';
-import sfxFinish from '@/assets/audio/finish.wav';
-
 const AUDIO_SOURCES = {
-  tap: sfxTap,
-  correct: sfxCorrect,
-  fever: sfxFever,
-  wrong: sfxWrong,
-  finish: sfxFinish,
+  tap: 'https://lf-aihub.douyinvod.com/obj/developer/card_7715395038796221225_ext/adf864ab8c8c.mp3',
+  correct: 'https://lf-aihub.douyinvod.com/obj/developer/card_7715395038796221225_ext/8ad125fae645.mp3',
+  fever: 'https://lf-aihub.douyinvod.com/obj/developer/card_7715395038796221225_ext/04442b3f2ba7.mp3',
+  wrong: 'https://lf-aihub.douyinvod.com/obj/developer/card_7715395038796221225_ext/7b08c8e0eef4.mp3',
+  finish: 'https://lf-aihub.douyinvod.com/obj/developer/card_7715395038796221225_ext/c87bddcffa22.mp3',
 };
 
 const MATRIX_GRID_COLS: Record<number, string> = {
@@ -202,7 +196,7 @@ export default function IndexPage() {
 
   return (
     <View className="h-screen w-full overflow-hidden bg-amber-50 text-stone-900 flex flex-col">
-      <CustomNavSpace />
+      <CustomNavSpace paddingTop={navLayout.paddingTop} />
 
       {/* 1. HOME 首页视图 */}
       {snapshot.screen === 'HOME' ? (
@@ -277,7 +271,7 @@ export default function IndexPage() {
               <View className="rounded-2xl bg-white border border-stone-200 p-4 shadow-sm flex flex-col gap-3">
                 <View className="flex flex-row items-center justify-between gap-2">
                   <Text className="text-xs font-semibold text-stone-500 shrink-0">试色预览</Text>
-                  <Text key={previewShade.id} className="text-xs font-medium text-rose-700 truncate cc-shade-title-enter">
+                  <Text className="text-xs font-medium text-rose-700 truncate">
                     {previewShade.name} · {FINISH_LABELS[previewShade.finish]}
                   </Text>
                 </View>
@@ -298,7 +292,7 @@ export default function IndexPage() {
                     </View>
                   ) : null}
                   <View className="absolute right-2.5 bottom-2 px-2.5 py-0.5 rounded-full bg-stone-900/75">
-                    <Text key={previewShade.id} className="text-xs text-amber-100 cc-shade-title-enter">
+                    <Text className="text-xs text-amber-100">
                       {FINISH_LABELS[previewShade.finish]}
                     </Text>
                   </View>
@@ -328,7 +322,7 @@ export default function IndexPage() {
                       );
                     })}
                   </View>
-                  <Text key={`tag-${previewShade.id}`} className="text-xs text-stone-400 truncate cc-shade-title-enter">
+                  <Text className="text-xs text-stone-400 truncate">
                     {previewShade.tag}
                   </Text>
                 </View>
@@ -501,107 +495,15 @@ export default function IndexPage() {
                 </View>
               </View>
 
-              <View className="rounded-2xl bg-white border border-stone-200 p-3 flex flex-col gap-2">
-                <View className="flex flex-row items-end justify-between">
-                  <View className="flex flex-row items-baseline gap-2">
-                    <Text
-                      key={snapshot.score}
-                      className={
-                        snapshot.score > 0
-                          ? 'text-2xl font-bold text-rose-700 cc-score-pop'
-                          : 'text-2xl font-bold text-rose-700'
-                      }
-                    >
-                      {snapshot.score}
-                    </Text>
-                    <Text className="text-xs text-stone-400">分</Text>
-                    {snapshot.combo >= 2 ? (
-                      <View
-                        key={snapshot.combo}
-                        className={
-                          snapshot.combo >= 10
-                            ? 'px-2 py-0.5 rounded-full bg-amber-400 cc-combo-pop cc-fever-badge'
-                            : 'px-2 py-0.5 rounded-full bg-rose-100 cc-combo-pop'
-                        }
-                      >
-                        <Text
-                          className={
-                            snapshot.combo >= 10
-                              ? 'text-xs font-bold text-stone-900'
-                              : 'text-xs font-bold text-rose-700'
-                          }
-                        >
-                          COMBO ×{snapshot.combo}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  <View className="relative flex flex-row items-center justify-end">
-                    {game.timeDelta ? (
-                      <View
-                        key={game.timeDelta.seq}
-                        className="absolute right-full mr-1.5 top-0.5 whitespace-nowrap cc-time-delta"
-                      >
-                        <Text
-                          className={
-                            game.timeDelta.isGain
-                              ? snapshot.combo >= 10
-                                ? 'text-xs font-bold text-amber-600'
-                                : 'text-xs font-bold text-emerald-600'
-                              : 'text-xs font-bold text-rose-600'
-                          }
-                        >
-                          {game.timeDelta.text}
-                        </Text>
-                      </View>
-                    ) : null}
-                    <Text
-                      className={
-                        game.countdownBig > 0
-                          ? 'text-lg font-bold text-rose-600 cc-countdown-pulse'
-                          : snapshot.timeLeft <= 5
-                            ? 'text-lg font-bold text-rose-600'
-                            : 'text-lg font-bold text-stone-900'
-                      }
-                    >
-                      {snapshot.timeLeft.toFixed(1)}s
-                    </Text>
-                  </View>
-                </View>
-
-                <View className="w-full h-2 rounded-full bg-stone-100 overflow-hidden">
-                  <View
-                    className={
-                      game.countdownBig > 0
-                        ? 'h-full rounded-full bg-rose-600 cc-timer-fill cc-timer-urgent'
-                        : snapshot.timeLeft <= 5
-                          ? 'h-full rounded-full bg-rose-600 cc-timer-fill'
-                          : snapshot.timeLeft <= 10
-                            ? 'h-full rounded-full bg-amber-500 cc-timer-fill'
-                            : 'h-full rounded-full bg-stone-900 cc-timer-fill'
-                    }
-                    style={{ width: `${Math.max(0, Math.min(100, (snapshot.timeLeft / TIME_INIT) * 100)).toFixed(1)}%` }}
-                  />
-                </View>
-
-                {snapshot.pkTarget ? (
-                  <View className="flex flex-row items-center justify-between pt-0.5">
-                    <Text className="text-xs text-stone-500">好友目标分：{snapshot.pkTarget.score} 分</Text>
-                    <Text
-                      className={
-                        snapshot.score >= snapshot.pkTarget.score
-                          ? 'text-xs font-bold text-emerald-600'
-                          : 'text-xs font-bold text-amber-700'
-                      }
-                    >
-                      {snapshot.score >= snapshot.pkTarget.score
-                        ? `已反超 +${snapshot.score - snapshot.pkTarget.score} 分`
-                        : `还差 ${snapshot.pkTarget.score - snapshot.score} 分`}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
+              <GameCountdownHud
+                score={snapshot.score}
+                combo={snapshot.combo}
+                countdownBig={game.countdownBig}
+                timeDelta={game.timeDelta}
+                pkTarget={snapshot.pkTarget}
+                subscribeTimeLeft={game.subscribeTimeLeft}
+                getTimeLeft={game.getTimeLeft}
+              />
 
               <View
                 className={
@@ -761,7 +663,7 @@ export default function IndexPage() {
                       {game.feedbackBanner.text}
                     </Text>
                   ) : game.countdownBig > 0 ? (
-                    <Text key={`cd-${game.countdownBig}`} className="text-base font-bold text-rose-600 cc-countdown-pulse">
+                    <Text className="text-base font-bold text-rose-600 cc-countdown-pulse">
                       最后 {game.countdownBig} 秒！
                     </Text>
                   ) : (

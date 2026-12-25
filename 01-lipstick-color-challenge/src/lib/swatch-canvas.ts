@@ -5,11 +5,15 @@
  * - 四种质地（Gloss / Velvet / Matte / Satin）在边缘虚实、膏脊立体度、微粒色调与高光结构上清晰区分
  * - 全程标准 Canvas 2D Bézier 路径（不依赖 Path2D），保证抖音 iOS/Android Canvas V2 100% 兼容
  */
+import Taro from '@tarojs/taro';
 import { createMulberry32, hexToRgb, rgbToHex, type LipstickShade } from '@/core';
+import { getCachedPixelRatio } from '@/lib/canvas-game';
 
 export interface SwatchRenderOptions {
   /** 0 ~ 1 动态扫光进度（仅对 gloss / satin 生效；未传时绘制纯静态质感） */
   highlightProgress?: number;
+  /** 可选覆盖渲染 DPR（默认使用 canvas-game 模块级缓存，上限 2） */
+  dpr?: number;
 }
 
 interface SmearBox {
@@ -28,6 +32,59 @@ interface SmearJitter {
   tailSlope: number;
   tailTip1: number;
   tailTip2: number;
+}
+
+interface StaticSwatchCacheEntry {
+  canvas: unknown;
+  smearBox: SmearBox;
+  jitter: SmearJitter;
+}
+
+const MAX_STATIC_SWATCH_CACHE = 16;
+const staticSwatchCache = new Map<string, StaticSwatchCacheEntry>();
+let offscreenSupported: boolean | null = null;
+
+function tryCreateOffscreenCanvas(
+  physW: number,
+  physH: number,
+): { canvas: any; ctx: CanvasRenderingContext2D } | null {
+  if (offscreenSupported === false) return null;
+  try {
+    let canvas: any = null;
+    if (typeof (Taro as any).createOffscreenCanvas === 'function') {
+      canvas = (Taro as any).createOffscreenCanvas({ type: '2d', width: physW, height: physH });
+    } else if (typeof OffscreenCanvas !== 'undefined') {
+      canvas = new OffscreenCanvas(physW, physH);
+    }
+    if (!canvas || typeof canvas.getContext !== 'function') {
+      offscreenSupported = false;
+      return null;
+    }
+    if (canvas.width !== physW) canvas.width = physW;
+    if (canvas.height !== physH) canvas.height = physH;
+    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+    if (!ctx) {
+      offscreenSupported = false;
+      return null;
+    }
+    offscreenSupported = true;
+    return { canvas, ctx };
+  } catch {
+    offscreenSupported = false;
+    return null;
+  }
+}
+
+function setStaticCacheEntry(key: string, entry: StaticSwatchCacheEntry): void {
+  if (staticSwatchCache.has(key)) {
+    staticSwatchCache.delete(key);
+  } else if (staticSwatchCache.size >= MAX_STATIC_SWATCH_CACHE) {
+    const oldestKey = staticSwatchCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      staticSwatchCache.delete(oldestKey);
+    }
+  }
+  staticSwatchCache.set(key, entry);
 }
 
 function clamp01(val: number): number {
@@ -309,13 +366,15 @@ function drawLipSmearBaseShape(
   box: SmearBox,
   j: SmearJitter,
 ): void {
-  // 贴肤极柔微影（体现厚涂膏体隆起于皮肤之上）
+  // 贴肤极柔微影（用双层渐进扩展轮廓替代高开销 shadowBlur，保留厚涂隆起立体感）
+  const shadowHex = darkenHex(shade.hex, 0.6);
   ctx.save();
   ctx.translate(0.5, 2.2);
-  buildLipSmearPath(ctx, box, j, 0.4, 0.4);
-  ctx.fillStyle = hexToRgba(darkenHex(shade.hex, 0.58), shade.finish === 'gloss' ? 0.18 : 0.11);
-  ctx.shadowColor = hexToRgba(darkenHex(shade.hex, 0.62), 0.18);
-  ctx.shadowBlur = 4.5;
+  buildLipSmearPath(ctx, box, j, 2.2, 1.9);
+  ctx.fillStyle = hexToRgba(shadowHex, shade.finish === 'gloss' ? 0.08 : 0.05);
+  ctx.fill();
+  buildLipSmearPath(ctx, box, j, 0.5, 0.5);
+  ctx.fillStyle = hexToRgba(shadowHex, shade.finish === 'gloss' ? 0.17 : 0.11);
   ctx.fill();
   ctx.restore();
 
@@ -595,23 +654,19 @@ function drawLipSmearTexture(
 }
 
 /**
- * 8. 真实液态高光与扫光层（严格顺膏体厚薄起伏，彻底杜绝直白线与塑料圆点）
- * - Gloss：羽化不均匀流光长带 + 高光脊核心流光丝 + 中下段副弱反射带 + 极克制微弯油润亮锋
- * - Satin：更宽、更柔和、低透明度丝缎光泽带
- * - Matte / Velvet：零镜面高光、零扫光
+ * 8a. 静态液态/丝缎高光层（零 shadowBlur：以柔和双层羽化笔触替代高开销高斯模糊）
  * 调用前已处于 buildLipSmearPath + ctx.clip() 状态。
  */
-function drawLipSmearHighlight(
+function drawLipSmearStaticHighlight(
   ctx: CanvasRenderingContext2D,
   shade: LipstickShade,
   box: SmearBox,
   j: SmearJitter,
-  highlightProgress?: number,
 ): void {
   const { x, y, w, h } = box;
 
   if (shade.finish === 'gloss') {
-    // 8a. 主液态高光带（不均匀宽窄、顺膏体上缘起伏、暖白羽化）
+    // 主液态高光带（不均匀宽窄、顺膏体上缘起伏、暖白双层羽化）
     ctx.save();
     const mainGrad = ctx.createLinearGradient(x + w * 0.1, y + h * 0.2, x + w * 0.86, y + h * 0.34);
     mainGrad.addColorStop(0, 'rgba(255, 250, 247, 0.02)');
@@ -621,9 +676,6 @@ function drawLipSmearHighlight(
     mainGrad.addColorStop(0.86, 'rgba(255, 249, 246, 0.14)');
     mainGrad.addColorStop(1, 'rgba(255, 249, 246, 0)');
 
-    ctx.fillStyle = mainGrad;
-    ctx.shadowColor = 'rgba(255, 248, 244, 0.4)';
-    ctx.shadowBlur = Math.max(4, h * 0.085);
     ctx.beginPath();
     ctx.moveTo(x + w * 0.12, y + h * (0.3 + j.topDip));
     ctx.bezierCurveTo(
@@ -659,30 +711,43 @@ function drawLipSmearHighlight(
       y + h * (0.3 + j.topDip),
     );
     ctx.closePath();
+
+    // 柔和外羽化描边替代 shadowBlur
+    ctx.strokeStyle = 'rgba(255, 248, 244, 0.16)';
+    ctx.lineWidth = Math.max(3, h * 0.065);
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.fillStyle = mainGrad;
     ctx.fill();
     ctx.restore();
 
-    // 8b. 1~2 处极克制油润高光亮锋（紧贴主高光脊线，顺膏体微弯，绝非圆形白点）
+    // 1~2 处极克制油润高光亮锋（底层柔晕 + 上层锐锋替代 shadowBlur）
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 254, 252, 0.66)';
-    ctx.lineWidth = Math.max(1.5, h * 0.028);
     ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(255, 252, 250, 0.45)';
-    ctx.shadowBlur = 3.5;
+    const w1 = Math.max(1.5, h * 0.028);
     ctx.beginPath();
     ctx.moveTo(x + w * 0.175, y + h * (0.265 + j.topSwell));
     ctx.quadraticCurveTo(x + w * 0.25, y + h * (0.222 + j.topSwell), x + w * 0.33, y + h * (0.25 + j.topDip));
+    ctx.strokeStyle = 'rgba(255, 252, 250, 0.22)';
+    ctx.lineWidth = w1 * 2.1;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 254, 252, 0.66)';
+    ctx.lineWidth = w1;
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 253, 251, 0.44)';
-    ctx.lineWidth = Math.max(1.2, h * 0.02);
+    const w2 = Math.max(1.2, h * 0.02);
     ctx.beginPath();
     ctx.moveTo(x + w * 0.58, y + h * 0.265);
     ctx.quadraticCurveTo(x + w * 0.655, y + h * 0.242, x + w * 0.73, y + h * 0.268);
+    ctx.strokeStyle = 'rgba(255, 252, 250, 0.16)';
+    ctx.lineWidth = w2 * 2.1;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 253, 251, 0.44)';
+    ctx.lineWidth = w2;
     ctx.stroke();
     ctx.restore();
 
-    // 8c. 中下段膏脊弱反射带（模拟厚涂液态唇釉中段鼓面的湿润次级折光）
+    // 中下段膏脊弱反射带（双层柔光笔触替代 shadowBlur）
     ctx.save();
     const subGrad = ctx.createLinearGradient(x + w * 0.14, y + h * 0.56, x + w * 0.78, y + h * 0.64);
     subGrad.addColorStop(0, 'rgba(255, 246, 242, 0)');
@@ -690,18 +755,20 @@ function drawLipSmearHighlight(
     subGrad.addColorStop(0.66, 'rgba(255, 246, 242, 0.14)');
     subGrad.addColorStop(1, 'rgba(255, 246, 242, 0)');
 
-    ctx.strokeStyle = subGrad;
-    ctx.lineWidth = Math.max(2.4, h * 0.048);
+    const subW = Math.max(2.4, h * 0.048);
     ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(255, 244, 240, 0.22)';
-    ctx.shadowBlur = Math.max(3, h * 0.055);
     ctx.beginPath();
     ctx.moveTo(x + w * 0.15, y + h * 0.61);
     ctx.bezierCurveTo(x + w * 0.35, y + h * 0.675, x + w * 0.56, y + h * 0.625, x + w * 0.75, y + h * 0.605);
+    ctx.strokeStyle = 'rgba(255, 244, 240, 0.08)';
+    ctx.lineWidth = subW * 1.85;
+    ctx.stroke();
+    ctx.strokeStyle = subGrad;
+    ctx.lineWidth = subW;
     ctx.stroke();
     ctx.restore();
   } else if (shade.finish === 'satin') {
-    // 丝缎光泽：宽而柔滑的暖白丝缎光泽带，透明度低于 Gloss，无锐利亮锋
+    // 丝缎光泽：宽而柔滑的暖白丝缎光泽带，双层柔化替代 shadowBlur
     ctx.save();
     const silkGrad = ctx.createLinearGradient(x + w * 0.08, y + h * 0.2, x + w * 0.88, y + h * 0.5);
     silkGrad.addColorStop(0, 'rgba(255, 249, 244, 0)');
@@ -710,75 +777,87 @@ function drawLipSmearHighlight(
     silkGrad.addColorStop(0.84, 'rgba(255, 249, 244, 0.06)');
     silkGrad.addColorStop(1, 'rgba(255, 249, 244, 0)');
 
-    ctx.strokeStyle = silkGrad;
-    ctx.lineWidth = Math.max(9, h * 0.19);
+    const silkW = Math.max(9, h * 0.19);
     ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(255, 248, 242, 0.18)';
-    ctx.shadowBlur = Math.max(5, h * 0.095);
     ctx.beginPath();
     ctx.moveTo(x + w * 0.13, y + h * 0.37);
     ctx.bezierCurveTo(x + w * 0.34, y + h * 0.3, x + w * 0.58, y + h * 0.34, x + w * 0.82, y + h * 0.39);
+    ctx.strokeStyle = 'rgba(255, 248, 242, 0.08)';
+    ctx.lineWidth = silkW * 1.45;
+    ctx.stroke();
+    ctx.strokeStyle = silkGrad;
+    ctx.lineWidth = silkW;
     ctx.stroke();
     ctx.restore();
   }
+}
 
-  // 8d. 动态镜面扫光（仅作用于 Gloss / Satin，裁剪在新有机膏体内部自然流动）
-  if (highlightProgress !== undefined && (shade.finish === 'gloss' || shade.finish === 'satin')) {
-    const p = clamp01(highlightProgress);
-    const edgeFade = Math.sin(p * Math.PI);
-    if (edgeFade > 0.005) {
-      const isGloss = shade.finish === 'gloss';
-      const bandW = w * (isGloss ? 0.22 : 0.36);
-      const slant = h * (isGloss ? 0.44 : 0.32);
-      const centerX = x - bandW * 0.65 + p * (w + bandW * 1.3);
+/**
+ * 8b. 动态镜面扫光层（每帧仅叠画光带，不重绘静态试色底图）
+ * 调用前已处于 buildLipSmearPath + ctx.clip() 状态。
+ */
+function drawLipSmearSweep(
+  ctx: CanvasRenderingContext2D,
+  shade: LipstickShade,
+  box: SmearBox,
+  highlightProgress: number,
+): void {
+  if (shade.finish !== 'gloss' && shade.finish !== 'satin') return;
+  const p = clamp01(highlightProgress);
+  const edgeFade = Math.sin(p * Math.PI);
+  if (edgeFade <= 0.005) return;
 
-      ctx.save();
-      const sweepGrad = ctx.createLinearGradient(
-        centerX - bandW * 0.5,
-        y,
-        centerX + bandW * 0.5 + slant,
-        y + h,
-      );
+  const { x, y, w, h } = box;
+  const isGloss = shade.finish === 'gloss';
+  const bandW = w * (isGloss ? 0.22 : 0.36);
+  const slant = h * (isGloss ? 0.44 : 0.32);
+  const centerX = x - bandW * 0.65 + p * (w + bandW * 1.3);
 
-      if (isGloss) {
-        const peak = 0.34 * edgeFade;
-        const mid = 0.15 * edgeFade;
-        sweepGrad.addColorStop(0, 'rgba(255, 252, 250, 0)');
-        sweepGrad.addColorStop(0.3, `rgba(255, 251, 248, ${mid.toFixed(3)})`);
-        sweepGrad.addColorStop(0.5, `rgba(255, 253, 252, ${peak.toFixed(3)})`);
-        sweepGrad.addColorStop(0.7, `rgba(255, 251, 248, ${mid.toFixed(3)})`);
-        sweepGrad.addColorStop(1, 'rgba(255, 252, 250, 0)');
-      } else {
-        const peak = 0.16 * edgeFade;
-        const soft = 0.075 * edgeFade;
-        sweepGrad.addColorStop(0, 'rgba(255, 248, 242, 0)');
-        sweepGrad.addColorStop(0.32, `rgba(255, 248, 242, ${soft.toFixed(3)})`);
-        sweepGrad.addColorStop(0.5, `rgba(255, 250, 245, ${peak.toFixed(3)})`);
-        sweepGrad.addColorStop(0.68, `rgba(255, 248, 242, ${soft.toFixed(3)})`);
-        sweepGrad.addColorStop(1, 'rgba(255, 248, 242, 0)');
-      }
+  ctx.save();
+  const sweepGrad = ctx.createLinearGradient(
+    centerX - bandW * 0.5,
+    y,
+    centerX + bandW * 0.5 + slant,
+    y + h,
+  );
 
-      ctx.fillStyle = sweepGrad;
-      ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
-
-      if (isGloss) {
-        const coreW = w * 0.052;
-        const coreGrad = ctx.createLinearGradient(
-          centerX - coreW,
-          y,
-          centerX + coreW + slant * 0.92,
-          y + h,
-        );
-        const corePeak = 0.24 * edgeFade;
-        coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-        coreGrad.addColorStop(0.5, `rgba(255, 253, 251, ${corePeak.toFixed(3)})`);
-        coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = coreGrad;
-        ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
-      }
-      ctx.restore();
-    }
+  if (isGloss) {
+    const peak = 0.34 * edgeFade;
+    const mid = 0.15 * edgeFade;
+    sweepGrad.addColorStop(0, 'rgba(255, 252, 250, 0)');
+    sweepGrad.addColorStop(0.3, `rgba(255, 251, 248, ${mid.toFixed(3)})`);
+    sweepGrad.addColorStop(0.5, `rgba(255, 253, 252, ${peak.toFixed(3)})`);
+    sweepGrad.addColorStop(0.7, `rgba(255, 251, 248, ${mid.toFixed(3)})`);
+    sweepGrad.addColorStop(1, 'rgba(255, 252, 250, 0)');
+  } else {
+    const peak = 0.16 * edgeFade;
+    const soft = 0.075 * edgeFade;
+    sweepGrad.addColorStop(0, 'rgba(255, 248, 242, 0)');
+    sweepGrad.addColorStop(0.32, `rgba(255, 248, 242, ${soft.toFixed(3)})`);
+    sweepGrad.addColorStop(0.5, `rgba(255, 250, 245, ${peak.toFixed(3)})`);
+    sweepGrad.addColorStop(0.68, `rgba(255, 248, 242, ${soft.toFixed(3)})`);
+    sweepGrad.addColorStop(1, 'rgba(255, 248, 242, 0)');
   }
+
+  ctx.fillStyle = sweepGrad;
+  ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
+
+  if (isGloss) {
+    const coreW = w * 0.052;
+    const coreGrad = ctx.createLinearGradient(
+      centerX - coreW,
+      y,
+      centerX + coreW + slant * 0.92,
+      y + h,
+    );
+    const corePeak = 0.24 * edgeFade;
+    coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    coreGrad.addColorStop(0.5, `rgba(255, 253, 251, ${corePeak.toFixed(3)})`);
+    coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
+  }
+  ctx.restore();
 }
 
 /**
@@ -830,31 +909,20 @@ function drawBrushApplicator(ctx: CanvasRenderingContext2D, shade: LipstickShade
   ctx.restore();
 }
 
-/**
- * 绘制 4 种高定质地「口红横向涂抹试色」（320×140 逻辑画布，支持可选动态高光扫过）
- */
-export function drawLipstickSwatch(
+function drawStaticLipstickSwatch(
   ctx: CanvasRenderingContext2D,
   shade: LipstickShade,
-  seedVal = 101,
-  W = 320,
-  H = 140,
-  options?: SwatchRenderOptions,
+  W: number,
+  H: number,
+  smearBox: SmearBox,
+  jitter: SmearJitter,
+  rng: () => number,
 ): void {
-  const rng = createMulberry32((seedVal || 101) >>> 0);
   ctx.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in ctx) {
     (ctx as CanvasRenderingContext2D & { imageSmoothingQuality: string }).imageSmoothingQuality = 'high';
   }
   ctx.clearRect(0, 0, W, H);
-
-  const jitter = createSmearJitter(rng);
-  const smearBox: SmearBox = {
-    x: Math.round(W * 0.21),
-    y: Math.round(H * 0.215),
-    w: Math.round(W * 0.65),
-    h: Math.round(H * 0.56),
-  };
 
   // 1. 柔暖肤色试色底衬
   drawBackground(ctx, W, H);
@@ -865,7 +933,7 @@ export function drawLipstickSwatch(
   // 3. 贴肤厚涂微影与 Velvet 柔雾晕边
   drawLipSmearBaseShape(ctx, shade, smearBox, jitter);
 
-  // 4. 在有机手抹路径 clip 内部绘制：主膏体与膏脊 → 边缘积料厚度 → 质地肌理 → 顺形高光与扫光
+  // 4. 在有机手抹路径 clip 内部绘制：主膏体与膏脊 → 边缘积料厚度 → 质地肌理 → 静态顺形高光
   ctx.save();
   buildLipSmearPath(ctx, smearBox, jitter);
   ctx.clip();
@@ -873,10 +941,97 @@ export function drawLipstickSwatch(
   drawLipSmearBody(ctx, shade, smearBox, jitter, rng);
   drawLipSmearEdgeDepth(ctx, shade, smearBox);
   drawLipSmearTexture(ctx, shade, smearBox, rng);
-  drawLipSmearHighlight(ctx, shade, smearBox, jitter, options?.highlightProgress);
+  drawLipSmearStaticHighlight(ctx, shade, smearBox, jitter);
 
   ctx.restore();
 
   // 5. 左侧克制的高定斜面唇刷剪影
   drawBrushApplicator(ctx, shade, W, H);
+}
+
+/**
+ * 绘制 4 种高定质地「口红横向涂抹试色」（320×140 逻辑画布，离屏缓存静态底图 + 按帧仅叠画动态扫光）
+ */
+export function drawLipstickSwatch(
+  ctx: CanvasRenderingContext2D,
+  shade: LipstickShade,
+  seedVal = 101,
+  W = 320,
+  H = 140,
+  options?: SwatchRenderOptions,
+): void {
+  if (W <= 0 || H <= 0) return;
+
+  const seed = (seedVal || 101) >>> 0;
+  const dpr = Math.min(2, Math.max(1, options?.dpr ?? getCachedPixelRatio()));
+  const cacheKey = `${shade.id}|${shade.hex}|${shade.finish}|${seed}|${W}x${H}@${dpr}`;
+
+  let entry = staticSwatchCache.get(cacheKey);
+  let blitted = false;
+
+  if (!entry && offscreenSupported !== false) {
+    const physW = Math.max(1, Math.round(W * dpr));
+    const physH = Math.max(1, Math.round(H * dpr));
+    const offscreen = tryCreateOffscreenCanvas(physW, physH);
+    if (offscreen) {
+      const rng = createMulberry32(seed);
+      const jitter = createSmearJitter(rng);
+      const smearBox: SmearBox = {
+        x: Math.round(W * 0.21),
+        y: Math.round(H * 0.215),
+        w: Math.round(W * 0.65),
+        h: Math.round(H * 0.56),
+      };
+      if (typeof offscreen.ctx.setTransform === 'function') {
+        offscreen.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      } else if (typeof offscreen.ctx.scale === 'function') {
+        offscreen.ctx.scale(dpr, dpr);
+      }
+      drawStaticLipstickSwatch(offscreen.ctx, shade, W, H, smearBox, jitter, rng);
+      entry = { canvas: offscreen.canvas, smearBox, jitter };
+      setStaticCacheEntry(cacheKey, entry);
+    }
+  }
+
+  let smearBox: SmearBox;
+  let jitter: SmearJitter;
+
+  if (entry) {
+    smearBox = entry.smearBox;
+    jitter = entry.jitter;
+    try {
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(entry.canvas as any, 0, 0, W, H);
+      blitted = true;
+    } catch {
+      // 小程序若不支持将 OffscreenCanvas 绘制到 Canvas V2，立即降级回普通直接绘制
+      offscreenSupported = false;
+      staticSwatchCache.clear();
+    }
+  } else {
+    const rng = createMulberry32(seed);
+    jitter = createSmearJitter(rng);
+    smearBox = {
+      x: Math.round(W * 0.21),
+      y: Math.round(H * 0.215),
+      w: Math.round(W * 0.65),
+      h: Math.round(H * 0.56),
+    };
+    drawStaticLipstickSwatch(ctx, shade, W, H, smearBox, jitter, rng);
+    blitted = true;
+  }
+
+  if (!blitted) {
+    const rng = createMulberry32(seed);
+    jitter = createSmearJitter(rng);
+    drawStaticLipstickSwatch(ctx, shade, W, H, smearBox, jitter, rng);
+  }
+
+  if (options?.highlightProgress !== undefined && (shade.finish === 'gloss' || shade.finish === 'satin')) {
+    ctx.save();
+    buildLipSmearPath(ctx, smearBox, jitter);
+    ctx.clip();
+    drawLipSmearSweep(ctx, shade, smearBox, options.highlightProgress);
+    ctx.restore();
+  }
 }

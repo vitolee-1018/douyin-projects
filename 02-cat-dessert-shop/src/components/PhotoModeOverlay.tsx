@@ -7,8 +7,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, ScrollView, Text, View } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { Button } from '@open-dy/vibecoding-sdk-taro/ui/button';
-import { ArrowLeft, Download, Pencil, Share2, Sparkles, Video } from '@open-dy/lucide-taro';
 import {
   CAT_POSES,
   ITEMS,
@@ -16,8 +14,10 @@ import {
   PHOTO_STICKERS,
   formatDateBadge,
   getCurrentShopTitle,
+  getTotalAreaProgress,
   type GameState,
 } from '@/core';
+import type { ArtAssetKey } from '@/lib/art-urls';
 import {
   createEmptyArtBundle,
   loadArtBundleForCanvas,
@@ -28,6 +28,7 @@ import {
 import { useCanvas2D } from '@/lib/canvas-game';
 import { getCanvasLocalPoint } from '@/lib/pointer';
 import { savePolaroidCanvasToAlbum, showToastSafe } from '@/lib/cat-platform-adapter';
+import { BakeryButton, BakeryIcon } from '@/components/BakeryUi';
 import { CustomNavSpace } from '@/components/custom-nav-space';
 
 interface PhotoModeOverlayProps {
@@ -70,7 +71,11 @@ export function PhotoModeOverlay({
   onOpenRename,
   onClose,
 }: PhotoModeOverlayProps) {
-  const artRef = useRef<ArtBundle>(createEmptyArtBundle());
+  const artRef = useRef<ArtBundle | null>(null);
+  if (artRef.current === null) {
+    artRef.current = createEmptyArtBundle();
+  }
+  const mountedRef = useRef(true);
   const artSettledRef = useRef(false);
   const artFailedRef = useRef(false);
   const artWaitersRef = useRef<Array<() => void>>([]);
@@ -101,11 +106,24 @@ export function PhotoModeOverlay({
   });
 
   useEffect(() => {
-    if (typeof (Taro as any).onNeedPrivacyAuthorization !== 'function') return;
-    (Taro as any).onNeedPrivacyAuthorization((resolve: PrivacyResolve) => {
-      pendingPrivacyResolves.current.push(resolve);
-      setPrivacyVisible(true);
-    });
+    mountedRef.current = true;
+    if (typeof (Taro as any).onNeedPrivacyAuthorization === 'function') {
+      (Taro as any).onNeedPrivacyAuthorization((resolve: PrivacyResolve) => {
+        if (!mountedRef.current) {
+          resolve({ event: 'disagree' });
+          return;
+        }
+        pendingPrivacyResolves.current.push(resolve);
+        setPrivacyVisible(true);
+      });
+    }
+    return () => {
+      mountedRef.current = false;
+      const pending = pendingPrivacyResolves.current.splice(0);
+      for (let i = 0; i < pending.length; i += 1) {
+        pending[i]({ event: 'disagree' });
+      }
+    };
   }, []);
 
   const finishPrivacy = useCallback((result: PrivacyResult) => {
@@ -139,7 +157,7 @@ export function PhotoModeOverlay({
 
   const drawNow = useCallback(() => {
     const ctx = ctxRef.current;
-    if (!ctx) return;
+    if (!ctx || !artRef.current) return;
     renderPolaroidCard(ctx, artRef.current, PHOTO_W, PHOTO_H, buildSceneData(), 0.4);
   }, [buildSceneData, ctxRef]);
 
@@ -182,8 +200,13 @@ export function PhotoModeOverlay({
     return () => clearTimeout(t);
   }, [visible, canvasReady, frameBox.w, frameBox.h, refreshLayout, drawNow]);
 
+  const hasRenovation = getTotalAreaProgress(state) > 0;
+
   useEffect(() => {
-    if (!visible || !canvasReady) return;
+    if (!visible || !canvasReady || !artRef.current) return;
+    const keys: ArtAssetKey[] = hasRenovation
+      ? ['bgOld', 'bgNew', 'cats', 'sprites']
+      : ['bgOld', 'cats', 'sprites'];
     artSettledRef.current = false;
     setArtLoading(true);
     loadArtBundleForCanvas(
@@ -195,14 +218,15 @@ export function PhotoModeOverlay({
       (summary) => {
         artSettledRef.current = true;
         artFailedRef.current = !summary.allLoaded;
-        setArtLoading(false);
+        if (mountedRef.current) setArtLoading(false);
         drawNow();
         const waiters = artWaitersRef.current.splice(0);
         for (let i = 0; i < waiters.length; i += 1) waiters[i]();
       },
+      keys,
     );
     drawNow();
-  }, [visible, canvasReady, canvasEpoch, renderVersion, drawNow, canvasRef]);
+  }, [visible, canvasReady, canvasEpoch, hasRenovation, renderVersion, drawNow, canvasRef]);
 
   const toFrameNorm = useCallback(
     (e: any): { nx: number; ny: number } | null => {
@@ -390,34 +414,34 @@ export function PhotoModeOverlay({
     <View className="fixed inset-0 z-50 flex flex-col bg-[#FDF6EC]">
       <CustomNavSpace />
       <View className="flex flex-row items-center justify-between px-3 py-2">
-        <Button
+        <BakeryButton
           size="sm"
           variant="outline"
           className="flex flex-row items-center gap-1 rounded-xl border-[#D5BC9D] bg-[#FFFBF4] px-3 text-xs font-bold text-[#5B3E31]"
           onClick={onClose}
         >
-          <ArrowLeft size={14} color="#5B3E31" />
+          <BakeryIcon name="arrowLeft" size={14} color="#5B3E31" />
           <Text className="text-xs font-bold text-[#5B3E31]">返回小店</Text>
-        </Button>
+        </BakeryButton>
         <View className="flex flex-row items-center gap-2">
-          <Button
+          <BakeryButton
             size="sm"
             variant="outline"
             className="flex flex-row items-center gap-1 rounded-xl border-[#E89B4C] bg-[#FFF5E2] px-2.5 text-xs font-bold text-[#C76E24]"
             onClick={handleAutoArrange}
           >
-            <Sparkles size={13} color="#C76E24" />
+            <BakeryIcon name="sparkles" size={13} color="#C76E24" />
             <Text className="text-xs font-bold text-[#C76E24]">自动排位</Text>
-          </Button>
-          <Button
+          </BakeryButton>
+          <BakeryButton
             size="sm"
             variant="outline"
             className="flex flex-row items-center gap-1 rounded-xl border-[#D5BC9D] bg-[#FFFBF4] px-2.5 text-xs font-bold text-[#5B3E31]"
             onClick={onOpenRename}
           >
-            <Pencil size={13} color="#5B3E31" />
+            <BakeryIcon name="pencil" size={13} color="#5B3E31" />
             <Text className="text-xs font-bold text-[#5B3E31]">改店名</Text>
-          </Button>
+          </BakeryButton>
         </View>
       </View>
 
@@ -439,13 +463,13 @@ export function PhotoModeOverlay({
           {canvasInitFailed ? (
             <View className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#FFFBF4]/95 px-4">
               <Text className="text-xs font-bold text-[#5B3E31]">拍立得画布加载失败</Text>
-              <Button
+              <BakeryButton
                 size="sm"
                 className="rounded-xl bg-[#E89B4C] px-3 text-xs font-bold text-white"
                 onClick={() => initCanvas(0)}
               >
                 点击重试
-              </Button>
+              </BakeryButton>
             </View>
           ) : !canvasReady || artLoading ? (
             <View className="pointer-events-none absolute right-2 bottom-2 rounded-full bg-[#5B3E31]/70 px-2 py-0.5">
@@ -564,29 +588,29 @@ export function PhotoModeOverlay({
 
         {/* 底部三动作：保存相册 / 分享好友串门 / 拍抖音 */}
         <View className="mt-1 flex flex-row gap-2">
-          <Button
+          <BakeryButton
             className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl border-b-2 border-[#558f70] bg-[#7CB798] text-xs font-bold text-white shadow-sm"
             disabled={saving}
             onClick={() => void handleSaveAlbum()}
           >
-            <Download size={14} color="#FFFFFF" />
+            <BakeryIcon name="download" size={14} color="#FFFFFF" />
             <Text className="text-xs font-bold text-white">{saving ? '保存中...' : '保存相册'}</Text>
-          </Button>
-          <Button
+          </BakeryButton>
+          <BakeryButton
             openType="share"
             className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl border-b-2 border-[#b96b20] bg-[#E89B4C] text-xs font-bold text-white shadow-sm"
           >
-            <Share2 size={14} color="#FFFFFF" />
+            <BakeryIcon name="share2" size={14} color="#FFFFFF" />
             <Text className="text-xs font-bold text-white">邀友串门</Text>
-          </Button>
-          <Button
+          </BakeryButton>
+          <BakeryButton
             openType="share"
             dataChannel="video"
             className="flex flex-1 flex-row items-center justify-center gap-1 rounded-xl border-b-2 border-[#c85566] bg-[#F07C8C] text-xs font-bold text-white shadow-sm"
           >
-            <Video size={14} color="#FFFFFF" />
+            <BakeryIcon name="video" size={14} color="#FFFFFF" />
             <Text className="text-xs font-bold text-white">拍抖音</Text>
-          </Button>
+          </BakeryButton>
         </View>
       </View>
 
@@ -598,14 +622,14 @@ export function PhotoModeOverlay({
               保存拍立得打卡图到系统相册需要您同意隐私授权，我们不会读取您的其他相册照片。
             </Text>
             <View className="flex flex-row gap-2">
-              <Button
+              <BakeryButton
                 variant="outline"
                 className="flex-1 rounded-xl border-[#D5BC9D]"
                 onClick={() => finishPrivacy({ event: 'disagree' })}
               >
                 暂不授权
-              </Button>
-              <Button
+              </BakeryButton>
+              <BakeryButton
                 id="cat-privacy-agree"
                 openType="agreePrivacyAuthorization"
                 className="flex-1 rounded-xl bg-[#E89B4C] text-white"
@@ -614,7 +638,7 @@ export function PhotoModeOverlay({
                 }
               >
                 同意保存
-              </Button>
+              </BakeryButton>
             </View>
           </View>
         </View>

@@ -27,6 +27,21 @@ export type Canvas2DOptions = {
   retryDelayMs?: number;
 };
 
+let cachedDeviceDpr: number | null = null;
+
+function getCachedDeviceDpr(): number {
+  if (cachedDeviceDpr !== null) return cachedDeviceDpr;
+  let detected = 2;
+  try {
+    const sysInfo = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
+    detected = Number(sysInfo?.pixelRatio) || 2;
+  } catch {
+    detected = 2;
+  }
+  cachedDeviceDpr = Math.min(2, Math.max(1, detected));
+  return cachedDeviceDpr;
+}
+
 export function toCanvasPoint(
   point: PointerPoint,
   rect: CanvasRect,
@@ -43,7 +58,7 @@ export function toCanvasPoint(
 
 /**
  * Canvas 2D 初始化通用 Hook（遵循 canvas-2d.md 与 GUIDELINES 渲染规范）：
- * - 按容器实测尺寸 × 设备 DPR（上限 2）设置物理缓冲区并 setTransform 映射逻辑坐标
+ * - 按容器实测尺寸 × 模块缓存 DPR（上限 2）设置物理缓冲区并 setTransform 映射逻辑坐标
  * - 独立世代号 queryGenRef + mountedRef + hiddenRef 防旧 query 写回或卸载后写入
  * - 支持 autoInit=false 供条件渲染画布（如拍照模式）入树后显式初始化
  */
@@ -151,14 +166,7 @@ export function useCanvas2D(options: Canvas2DOptions) {
             ctx.setTransform(1, 0, 0, 1, 0, 0);
           }
         } else {
-          let detectedDpr = 2;
-          try {
-            const sysInfo = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
-            detectedDpr = Number(sysInfo?.pixelRatio) || 2;
-          } catch {
-            detectedDpr = 2;
-          }
-          const dpr = pixelRatio ?? Math.min(2, Math.max(1, detectedDpr));
+          const dpr = pixelRatio ?? getCachedDeviceDpr();
           const targetWidth = Math.round(displayWidth * dpr);
           const targetHeight = Math.round(displayHeight * dpr);
 
@@ -212,14 +220,7 @@ export function useCanvas2D(options: Canvas2DOptions) {
         const displayHeight = Math.max(1, Math.round(rect.height));
 
         if (!fixedResolution) {
-          let detectedDpr = 2;
-          try {
-            const sysInfo = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
-            detectedDpr = Number(sysInfo?.pixelRatio) || 2;
-          } catch {
-            detectedDpr = 2;
-          }
-          const dpr = pixelRatio ?? Math.min(2, Math.max(1, detectedDpr));
+          const dpr = pixelRatio ?? getCachedDeviceDpr();
           const targetWidth = Math.round(displayWidth * dpr);
           const targetHeight = Math.round(displayHeight * dpr);
 
@@ -288,14 +289,15 @@ export function useCanvas2D(options: Canvas2DOptions) {
 /**
  * 生命周期安全帧调度器（遵循 canvas-2d.md 第 4 节）：
  * - 成对检测 requestAnimationFrame / cancelAnimationFrame，缺失则降级 setTimeout(16)
+ * - 仅首次启动时探测一次 rAF 是否可用，探测通过后不再每帧创建/销毁 watchdog setTimeout
+ * - 支持低频空闲调度 scheduleDelayedFrame（用于非动画静息态降低重绘频率）
  * - 使用 ticket 归属校验与 null 判空（0 为合法句柄）
- * - hide / dispose 后 pending 严格归零，旧回调绝不绘制也不覆盖新句柄
  */
 export function useFrameScheduler() {
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rafBrokenRef = useRef(false);
+  const rafStatusRef = useRef<'untested' | 'ok' | 'broken'>('untested');
   const ticketRef = useRef(0);
   const suspendedRef = useRef(false);
   const disposedRef = useRef(false);
@@ -322,37 +324,44 @@ export function useFrameScheduler() {
       cancelScheduledFrame();
       const myTicket = ticketRef.current;
 
-      if (
-        !rafBrokenRef.current &&
+      const hasNativeRaf =
         typeof requestAnimationFrame === 'function' &&
-        typeof cancelAnimationFrame === 'function'
-      ) {
+        typeof cancelAnimationFrame === 'function';
+
+      if (hasNativeRaf && rafStatusRef.current !== 'broken') {
+        const needsProbe = rafStatusRef.current === 'untested';
         rafRef.current = requestAnimationFrame((ts) => {
           if (myTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
           rafRef.current = null;
-          if (watchdogRef.current !== null) {
-            clearTimeout(watchdogRef.current);
-            watchdogRef.current = null;
+          if (needsProbe) {
+            rafStatusRef.current = 'ok';
+            if (watchdogRef.current !== null) {
+              clearTimeout(watchdogRef.current);
+              watchdogRef.current = null;
+            }
           }
           callback(ts);
         });
-        // 某些运行时（如隐藏 service iframe）存在 rAF 但永不回调：80ms 看门狗自动切至 Timer 兜底
-        watchdogRef.current = setTimeout(() => {
-          if (myTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
-          watchdogRef.current = null;
-          if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-            cancelAnimationFrame(rafRef.current);
-          }
-          rafRef.current = null;
-          rafBrokenRef.current = true;
-          ticketRef.current += 1;
-          const fallbackTicket = ticketRef.current;
-          timerRef.current = setTimeout(() => {
-            if (fallbackTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
-            timerRef.current = null;
-            callback(Date.now());
-          }, 0);
-        }, 80);
+
+        if (needsProbe) {
+          // 仅首次探测 rAF 可用性（如隐藏 service iframe 永不回调则切至 Timer 兜底）
+          watchdogRef.current = setTimeout(() => {
+            if (myTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
+            watchdogRef.current = null;
+            if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+              cancelAnimationFrame(rafRef.current);
+            }
+            rafRef.current = null;
+            rafStatusRef.current = 'broken';
+            ticketRef.current += 1;
+            const fallbackTicket = ticketRef.current;
+            timerRef.current = setTimeout(() => {
+              if (fallbackTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
+              timerRef.current = null;
+              callback(Date.now());
+            }, 0);
+          }, 80);
+        }
         return;
       }
 
@@ -361,6 +370,20 @@ export function useFrameScheduler() {
         timerRef.current = null;
         callback(Date.now());
       }, 16);
+    },
+    [cancelScheduledFrame],
+  );
+
+  const scheduleDelayedFrame = useCallback(
+    (callback: FrameRequestCallback, delayMs: number) => {
+      if (suspendedRef.current || disposedRef.current) return;
+      cancelScheduledFrame();
+      const myTicket = ticketRef.current;
+      timerRef.current = setTimeout(() => {
+        if (myTicket !== ticketRef.current || suspendedRef.current || disposedRef.current) return;
+        timerRef.current = null;
+        callback(Date.now());
+      }, Math.max(16, delayMs));
     },
     [cancelScheduledFrame],
   );
@@ -386,10 +409,11 @@ export function useFrameScheduler() {
   return useMemo(
     () => ({
       scheduleNextFrame,
+      scheduleDelayedFrame,
       cancelScheduledFrame,
       suspend,
       resume,
     }),
-    [cancelScheduledFrame, resume, scheduleNextFrame, suspend],
+    [cancelScheduledFrame, resume, scheduleDelayedFrame, scheduleNextFrame, suspend],
   );
 }

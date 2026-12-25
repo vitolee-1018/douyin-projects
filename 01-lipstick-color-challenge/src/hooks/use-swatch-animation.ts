@@ -108,6 +108,10 @@ export function useSwatchAnimation(options: UseSwatchAnimationOptions): void {
       const elapsed = Math.max(0, now - st.startAtMs);
       const rawProgress = Math.min(1, elapsed / st.durationMs);
       const rect = rectRef.current;
+      if (rect.width <= 0 || rect.height <= 0) {
+        st.active = false;
+        return;
+      }
 
       if (rawProgress >= 1) {
         st.active = false;
@@ -145,8 +149,11 @@ export function useSwatchAnimation(options: UseSwatchAnimationOptions): void {
     }
 
     const rect = rectRef.current;
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
 
-    // 无论何种质地，先同步绘制首帧静态画面，确保切换瞬间零白屏
+    // 无论何种质地，先同步绘制首帧静态画面（自动预热离屏静态底图缓存），确保切换瞬间零白屏
     drawLipstickSwatch(ctx, curShade, curSeed, rect.width, rect.height);
 
     if (!needsSweepAnimation(curShade.finish)) {
@@ -212,7 +219,9 @@ export function useSwatchAnimation(options: UseSwatchAnimationOptions): void {
       startOrDraw();
     } else {
       const rect = rectRef.current;
-      drawLipstickSwatch(ctxRef.current, curShade, latestRef.current.seedVal, rect.width, rect.height);
+      if (rect.width > 0 && rect.height > 0) {
+        drawLipstickSwatch(ctxRef.current, curShade, latestRef.current.seedVal, rect.width, rect.height);
+      }
     }
   });
 

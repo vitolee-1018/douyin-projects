@@ -94,7 +94,7 @@ export async function getConnection(): Promise<Pool> {
     database: 'myapp',
     waitForConnections: true,
     connectionLimit: 10,
-    queueLimit: 0,
+    queueLimit: 30,
   };
 
   const maxRetries = 3;

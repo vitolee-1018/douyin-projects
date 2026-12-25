@@ -22,12 +22,14 @@ import {
   type GameState,
 } from '@/core';
 
-import spawnSfx from '@/assets/audio/cat-spawn.wav';
-import mergeSfx from '@/assets/audio/cat-merge.wav';
-import orderSfx from '@/assets/audio/cat-order.wav';
-import petSfx from '@/assets/audio/cat-pet.wav';
-import unlockSfx from '@/assets/audio/cat-unlock.wav';
-import errorSfx from '@/assets/audio/cat-error.wav';
+const BAKERY_SFX_URLS: Record<'spawn' | 'merge' | 'order' | 'pet' | 'unlock' | 'error', string> = {
+  spawn: 'https://lf-aihub.douyinvod.com/obj/developer/card_7716493956443343651_ext/c8baad028bcf.mp3',
+  merge: 'https://lf-aihub.douyinvod.com/obj/developer/card_7716493956443343651_ext/e23db730de41.mp3',
+  order: 'https://lf-aihub.douyinvod.com/obj/developer/card_7716493956443343651_ext/f66fcb80de87.mp3',
+  pet: 'https://lf-aihub.douyinvod.com/obj/developer/card_7716493956443343651_ext/d70d4ed72a28.mp3',
+  unlock: 'https://lf-aihub.douyinvod.com/obj/developer/card_7716493956443343651_ext/e1bd79bf9780.mp3',
+  error: 'https://lf-aihub.douyinvod.com/obj/developer/card_7716493956443343651_ext/3d19029ee0a5.mp3',
+};
 
 const SAVE_KEY_V2 = 'cbm_save_v2';
 const LEGACY_SAVE_KEY_V1 = 'cbm_save_v1';
@@ -291,14 +293,7 @@ export async function censorShopName(rawShopName: string): Promise<ShopNameCenso
 // 4. 音频与震动管理器
 // =========================================================
 export function createBakeryAudioPlayer(): MiniappAudioPlayer<BakerySfxKey> {
-  return new MiniappAudioPlayer<BakerySfxKey>({
-    spawn: spawnSfx,
-    merge: mergeSfx,
-    order: orderSfx,
-    pet: petSfx,
-    unlock: unlockSfx,
-    error: errorSfx,
-  });
+  return new MiniappAudioPlayer<BakerySfxKey>(BAKERY_SFX_URLS);
 }
 
 export function triggerHaptic(type: VibrateType = 'light'): void {

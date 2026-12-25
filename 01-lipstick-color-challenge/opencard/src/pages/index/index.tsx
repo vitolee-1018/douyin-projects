@@ -11,7 +11,8 @@ import { useCardTaro, useDidShow, useLoad, useReady } from '@tarojs/taro';
 import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard';
 import {
   extractOpenCardLoadData,
-  resolveCardData,
+  fetchCardData,
+  resolveCardDataFromLoadData,
   type CardData,
   type OpenCardLoadData,
   type WarmupCardStep,
@@ -21,17 +22,22 @@ import './index.css';
 const miniAppPreloadAppList = [APP_ID].filter((id) => id.length > 0);
 const WARMUP_HANDOFF_KEY = 'cc_warmup_handoff';
 
+function isValidCardData(data: CardData | null): data is CardData {
+  return Boolean(data && data.views?.initial?.steps?.length > 0);
+}
+
 export default function IndexPage() {
   const taroRef = useRef<openCardTaro>();
   const mountedRef = useRef(true);
   const loadedRef = useRef(false);
-  const bootstrappedRef = useRef(false);
+  const injectedHitRef = useRef(false);
+  const networkRequestedRef = useRef(false);
+  const reqSeqRef = useRef(0);
   const loadDataRef = useRef<OpenCardLoadData>();
   const miniAppReadyRef = useRef(false);
   const miniAppShownRef = useRef(false);
   const miniAppPreloadAttemptedRef = useRef(false);
   const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const readyFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const navigatingAtRef = useRef(0);
 
   const [cardData, setCardData] = useState<CardData | null>(null);
@@ -47,13 +53,10 @@ export default function IndexPage() {
   useEffect(() => {
     return () => {
       mountedRef.current = false;
+      reqSeqRef.current += 1;
       if (stepTimerRef.current) {
         clearTimeout(stepTimerRef.current);
         stepTimerRef.current = null;
-      }
-      if (readyFallbackTimerRef.current) {
-        clearTimeout(readyFallbackTimerRef.current);
-        readyFallbackTimerRef.current = null;
       }
     };
   }, []);
@@ -81,62 +84,71 @@ export default function IndexPage() {
     }
   }, []);
 
-  const bootstrapCardData = useCallback(async () => {
+  const fetchNetworkCardData = useCallback(async () => {
     const taro = taroRef.current;
-    if (!taro) return;
+    if (!taro || injectedHitRef.current) return;
+    const seq = ++reqSeqRef.current;
 
     try {
       setLoadFailed(false);
-      const data = await resolveCardData(taro, loadDataRef.current);
-      if (!mountedRef.current) return;
-      if (data && data.views?.initial?.steps?.length > 0) {
+      const data = await fetchCardData(taro);
+      if (!mountedRef.current || injectedHitRef.current || reqSeqRef.current !== seq) return;
+      if (isValidCardData(data)) {
         setCardData(data);
       } else {
         setLoadFailed(true);
       }
     } catch (err) {
       console.error('[color-card] bootstrap failed:', err);
-      if (mountedRef.current) setLoadFailed(true);
+      if (mountedRef.current && !injectedHitRef.current && reqSeqRef.current === seq) {
+        setLoadFailed(true);
+      }
     }
   }, []);
 
   const tryBootstrapCardData = useCallback(
-    (force = false) => {
-      if (bootstrappedRef.current || !taroRef.current) return;
-      if (!force && !loadedRef.current) return;
-      bootstrappedRef.current = true;
-      void bootstrapCardData();
+    (allowBeforeLoad = false, isRetry = false) => {
+      if (injectedHitRef.current || !taroRef.current) return;
+      if (!allowBeforeLoad && !loadedRef.current) return;
+      if (!isRetry && networkRequestedRef.current) return;
+      networkRequestedRef.current = true;
+      void fetchNetworkCardData();
     },
-    [bootstrapCardData],
+    [fetchNetworkCardData],
   );
 
   useLoad((...args: unknown[]) => {
     const query = args[0] as Record<string, unknown> | undefined;
     const data = args[1] as OpenCardLoadData | undefined;
-    loadDataRef.current = extractOpenCardLoadData(query, data);
+    const extracted = extractOpenCardLoadData(query, data);
+    loadDataRef.current = extracted;
     loadedRef.current = true;
-    if (readyFallbackTimerRef.current) {
-      clearTimeout(readyFallbackTimerRef.current);
-      readyFallbackTimerRef.current = null;
+
+    // 优先同步消费宿主预取注入数据：不等待 taroRef、不闪 loading，并使在途网络请求失效防覆盖
+    const prefetched = resolveCardDataFromLoadData(extracted);
+    if (isValidCardData(prefetched)) {
+      injectedHitRef.current = true;
+      reqSeqRef.current += 1;
+      setLoadFailed(false);
+      setCardData(prefetched);
+      return;
     }
-    tryBootstrapCardData();
+
+    tryBootstrapCardData(false, false);
   });
 
   useCardTaro((taro) => {
     taroRef.current = taro;
-    tryBootstrapCardData();
+    if (!injectedHitRef.current) {
+      tryBootstrapCardData(miniAppReadyRef.current, false);
+    }
     tryPreloadMiniApps();
   });
 
   useReady(() => {
     miniAppReadyRef.current = true;
-    // 延迟 120ms 兜底：避免极端容器下 useReady 早于 useLoad 抢跑跳过宿主预取数据
-    if (!bootstrappedRef.current && !loadedRef.current && !readyFallbackTimerRef.current) {
-      readyFallbackTimerRef.current = setTimeout(() => {
-        readyFallbackTimerRef.current = null;
-        if (!mountedRef.current || bootstrappedRef.current) return;
-        tryBootstrapCardData(true);
-      }, 120);
+    if (!injectedHitRef.current && !loadedRef.current) {
+      tryBootstrapCardData(true, false);
     }
     tryPreloadMiniApps();
   });
@@ -302,8 +314,7 @@ export default function IndexPage() {
           <View
             className="widget-adaptive"
             onClick={() => {
-              bootstrappedRef.current = false;
-              tryBootstrapCardData(true);
+              tryBootstrapCardData(true, true);
             }}
           >
             <Text className="widget-state-message">色卡加载稍慢，轻点重新获取今日口红题</Text>

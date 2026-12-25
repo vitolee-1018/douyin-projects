@@ -31,10 +31,6 @@ interface RankDbRow extends RowDataPacket {
   updated_at: number;
 }
 
-interface CountDbRow extends RowDataPacket {
-  cnt: number;
-}
-
 const NPC_STAR_BOARD: RankEntry[] = [
   { playerId: 'npc-1', shopName: '可颂香草猫咖', shopTitle: '五星猫咖传奇', score: 1680, cats: 6, dex: 20, isNpc: true, updatedAt: 0 },
   { playerId: 'npc-2', shopName: '草莓巴菲小馆', shopTitle: '明星甜品店主', score: 1120, cats: 5, dex: 17, isNpc: true, updatedAt: 0 },
@@ -99,7 +95,7 @@ export class CatDessertService implements OnModuleDestroy {
       database: 'myapp',
       waitForConnections: true,
       connectionLimit: 6,
-      queueLimit: 0,
+      queueLimit: 30,
       connectTimeout: 4000,
     });
     return this.pool;
@@ -306,7 +302,6 @@ export class CatDessertService implements OnModuleDestroy {
 
     let liveEntries: RankEntry[] = [];
     let selfEntryFromDb: RankEntry | null = null;
-    let dbHigherCount: number | null = null;
     let usedMysql = false;
 
     const pool = this.getMysqlPool();
@@ -350,13 +345,6 @@ export class CatDessertService implements OnModuleDestroy {
               dex: Number(sr.dex) || 1,
               updatedAt: Number(sr.updated_at) || 0,
             };
-            const [cntRows] = await pool.execute<CountDbRow[]>(
-              `SELECT COUNT(*) AS cnt
-               FROM cat_dessert_rank
-               WHERE board = ? AND date_key = ? AND score > ?`,
-              [board, dbDateKey, selfEntryFromDb.score],
-            );
-            dbHigherCount = Number(cntRows[0]?.cnt) || 0;
           }
         }
       } catch (err) {
@@ -381,10 +369,8 @@ export class CatDessertService implements OnModuleDestroy {
         myRank = idx + 1;
         myScore = merged[idx].score;
       } else if (selfEntryFromDb) {
-        const selfScore = selfEntryFromDb.score;
-        myScore = selfScore;
-        const npcHigher = npcBase.filter((n) => n.score > selfScore).length;
-        myRank = (dbHigherCount || 0) + npcHigher + 1;
+        myScore = selfEntryFromDb.score;
+        myRank = null;
       } else if (!usedMysql) {
         const liveMap = board === 2 ? this.getDailyMap(dateKey) : this.starBoard;
         const selfEntry = liveMap.get(playerId);

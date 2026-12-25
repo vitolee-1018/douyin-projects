@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from '@tarojs/components';
-import { Sparkles } from '@open-dy/lucide-taro';
+import { BakeryIcon } from '@/components/BakeryUi';
 import { useCustomNavLayout } from '@/hooks/use-custom-nav-layout';
 import { subscribeToast, type ToastPayload } from '@/lib/dy-microapp-bridge';
 
@@ -65,7 +65,7 @@ export function FloatingToast() {
         }`}
       >
         {toast.tone === 'success' ? (
-          <Sparkles size={13} color="#4E9A74" strokeWidth={2.4} />
+          <BakeryIcon name="sparkles" size={13} color="#4E9A74" />
         ) : toast.tone === 'warn' ? (
           <View className="h-2 w-2 shrink-0 rounded-full bg-[#EB5E74]" />
         ) : (

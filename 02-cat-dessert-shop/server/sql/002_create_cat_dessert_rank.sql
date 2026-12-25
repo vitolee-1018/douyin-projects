@@ -13,5 +13,5 @@ CREATE TABLE IF NOT EXISTS `cat_dessert_rank` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_board_date_player` (`board`, `date_key`, `player_id`),
-  KEY `idx_board_date_score` (`board`, `date_key`, `score`, `updated_at`)
+  KEY `idx_board_date_score` (`board`, `date_key`, `score` DESC, `updated_at` ASC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

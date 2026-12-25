@@ -9,7 +9,7 @@ import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest
 import {
   extractOpenCardLoadData,
   fetchCardData,
-  resolveCardData,
+  resolveCardDataFromLoadData,
   type CardData,
   type CardDemoTilePayload,
   type OpenCardLoadData,
@@ -18,6 +18,10 @@ import './index.css';
 
 const HANDOFF_STORAGE_KEY = 'cbm_card_handoff_v1';
 const miniAppPreloadAppList = [APP_ID].filter((id) => id.length > 0);
+
+function isValidCardData(data: CardData | null): data is CardData {
+  return Boolean(data && data.views?.initial?.initialTiles?.length >= 4);
+}
 
 interface TraySlot {
   slotIndex: number;
@@ -45,12 +49,13 @@ export default function IndexPage() {
   const taroRef = useRef<openCardTaro>();
   const mountedRef = useRef(true);
   const loadedRef = useRef(false);
-  const bootstrappedRef = useRef(false);
+  const dataResolvedRef = useRef(false);
+  const fetchingRef = useRef(false);
+  const reqSeqRef = useRef(0);
   const loadDataRef = useRef<OpenCardLoadData>();
   const miniAppReadyRef = useRef(false);
   const miniAppShownRef = useRef(false);
   const miniAppPreloadAttemptedRef = useRef(false);
-  const readyFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const navigatingAtRef = useRef(0);
 
@@ -71,10 +76,6 @@ export default function IndexPage() {
   useEffect(() => {
     return () => {
       mountedRef.current = false;
-      if (readyFallbackTimerRef.current) {
-        clearTimeout(readyFallbackTimerRef.current);
-        readyFallbackTimerRef.current = null;
-      }
       if (finishTimerRef.current) {
         clearTimeout(finishTimerRef.current);
         finishTimerRef.current = null;
@@ -117,86 +118,82 @@ export default function IndexPage() {
     }
   }, []);
 
-  const bootstrapCardData = useCallback(async () => {
-    const taro = taroRef.current;
-    if (!taro) return;
-    setLoading(true);
-    setLoadError('');
-    try {
-      const data = await resolveCardData(taro, loadDataRef.current);
-      if (!mountedRef.current) return;
-      if (data && data.views?.initial?.initialTiles?.length >= 4) {
-        applyCardPayload(data);
-      } else {
-        setLoadError('甜品屋数据准备中，请点击重试');
-      }
-    } catch (err) {
-      console.error('[cat-bakery-card] bootstrap failed:', err);
-      if (mountedRef.current) {
-        setLoadError('甜品屋连接开小差了，请点击重试');
-      }
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  }, [applyCardPayload]);
+  const fetchCardFromNetwork = useCallback(
+    async (force = false) => {
+      const taro = taroRef.current;
+      if (!taro) return;
+      if (!force && (dataResolvedRef.current || fetchingRef.current)) return;
 
-  const handleRetryLoad = useCallback(async () => {
-    const taro = taroRef.current;
-    if (!taro) return;
-    setLoading(true);
-    setLoadError('');
-    try {
-      const data = await fetchCardData(taro);
-      if (!mountedRef.current) return;
-      if (data && data.views?.initial?.initialTiles?.length >= 4) {
-        applyCardPayload(data);
-      } else {
-        setLoadError('暂时没拉到今日菜单，请稍后重试');
+      const seq = ++reqSeqRef.current;
+      fetchingRef.current = true;
+      setLoading(true);
+      setLoadError('');
+      try {
+        const data = await fetchCardData(taro);
+        if (!mountedRef.current || seq !== reqSeqRef.current) return;
+        if (!force && dataResolvedRef.current) return;
+        if (isValidCardData(data)) {
+          dataResolvedRef.current = true;
+          applyCardPayload(data);
+        } else {
+          setLoadError(force ? '暂时没拉到今日菜单，请稍后重试' : '甜品屋数据准备中，请点击重试');
+        }
+      } catch (err) {
+        console.error('[cat-bakery-card] fetch card data failed:', err);
+        if (mountedRef.current && seq === reqSeqRef.current && (force || !dataResolvedRef.current)) {
+          setLoadError(force ? '网络开小差了，请重试' : '甜品屋连接开小差了，请点击重试');
+        }
+      } finally {
+        if (seq === reqSeqRef.current) {
+          fetchingRef.current = false;
+        }
+        if (mountedRef.current && seq === reqSeqRef.current) {
+          setLoading(false);
+        }
       }
-    } catch (err) {
-      console.error('[cat-bakery-card] retry fetch failed:', err);
-      if (mountedRef.current) setLoadError('网络开小差了，请重试');
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  }, [applyCardPayload]);
-
-  const tryBootstrapCardData = useCallback(
-    (force = false) => {
-      if (bootstrappedRef.current || !taroRef.current) return;
-      if (!force && !loadedRef.current) return;
-      bootstrappedRef.current = true;
-      void bootstrapCardData();
     },
-    [bootstrapCardData],
+    [applyCardPayload],
   );
+
+  const handleRetryLoad = useCallback(() => {
+    return fetchCardFromNetwork(true);
+  }, [fetchCardFromNetwork]);
 
   useLoad((...args: unknown[]) => {
     const query = args[0] as Record<string, unknown> | undefined;
     const data = args[1] as OpenCardLoadData | undefined;
-    loadDataRef.current = extractOpenCardLoadData(query, data);
+    const extracted = extractOpenCardLoadData(query, data);
+    loadDataRef.current = extracted;
     loadedRef.current = true;
-    if (readyFallbackTimerRef.current) {
-      clearTimeout(readyFallbackTimerRef.current);
-      readyFallbackTimerRef.current = null;
+
+    const syncData = resolveCardDataFromLoadData(extracted);
+    if (isValidCardData(syncData)) {
+      reqSeqRef.current += 1;
+      dataResolvedRef.current = true;
+      fetchingRef.current = false;
+      setLoadError('');
+      applyCardPayload(syncData);
+      setLoading(false);
+      return;
     }
-    tryBootstrapCardData();
+
+    if (taroRef.current) {
+      void fetchCardFromNetwork();
+    }
   });
 
   useCardTaro((taro) => {
     taroRef.current = taro;
-    tryBootstrapCardData();
+    if (!dataResolvedRef.current && (loadedRef.current || miniAppReadyRef.current)) {
+      void fetchCardFromNetwork();
+    }
     tryPreloadMiniApps();
   });
 
   useReady(() => {
     miniAppReadyRef.current = true;
-    if (!bootstrappedRef.current && !loadedRef.current && !readyFallbackTimerRef.current) {
-      readyFallbackTimerRef.current = setTimeout(() => {
-        readyFallbackTimerRef.current = null;
-        if (!mountedRef.current || bootstrappedRef.current) return;
-        tryBootstrapCardData(true);
-      }, 120);
+    if (!dataResolvedRef.current && taroRef.current) {
+      void fetchCardFromNetwork();
     }
     tryPreloadMiniApps();
   });

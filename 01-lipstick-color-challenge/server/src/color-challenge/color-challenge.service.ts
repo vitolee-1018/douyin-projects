@@ -90,20 +90,75 @@ export interface SubmitRunInput {
   shadeEvents?: Array<{ shadeId: string; correct: boolean; confusedShadeId?: string }>;
 }
 
+interface BoardSortedCache {
+  dirty: boolean;
+  sorted: ScoreRecord[];
+  topList: Array<{
+    rank: number;
+    playerId: string;
+    nickname: string;
+    score: number;
+    maxCombo: number;
+    tierLevel: number;
+  }>;
+  rankByPlayerId: Map<string, number>;
+}
+
 @Injectable()
 export class ColorChallengeService {
   // 按 "boardKey::dateKey" 存储各玩家最高分记录（有界：最多 7 天日榜 + 1 总榜，单桶 Top 500）
   private readonly boards = new Map<string, Map<string, ScoreRecord>>();
+  // 排行榜有序切片按写入脏位缓存，避免每次读取重复全量排序
+  private readonly boardSortedCache = new Map<string, BoardSortedCache>();
   // 100 款合法唇色全网作答与翻车率统计（白名单锁定最多 100 项）
   private readonly shadeStats = new Map<string, ShadeStatAccumulator>();
+  private statsVersion = 0;
   // submitRun 滑动窗口限流桶
   private readonly submitRateBuckets = new Map<string, number[]>();
   // 每日 3 步热身题目骨架按北京时间日期缓存，避免每次卡面请求重复 Lab/ΔE 计算
   private cachedWarmupDateKey = '';
   private cachedWarmupPack: ReturnType<typeof buildDailyCardWarmupPack> | null = null;
+  // 按 dateKey + statsVersion 缓存完整 CardData 对象
+  private cachedCardDataKey = '';
+  private cachedCardData: CardData | null = null;
 
   constructor() {
     this.seedInitialStats();
+  }
+
+  getDailyCardCacheKey(dateKey?: string): string {
+    return `${dateKey || getBeijingDateKey()}::${this.statsVersion}`;
+  }
+
+  private markBoardDirty(bucketKey: string): void {
+    const cached = this.boardSortedCache.get(bucketKey);
+    if (cached) {
+      cached.dirty = true;
+    }
+  }
+
+  private buildSortedCache(bucketKey: string, bucket: Map<string, ScoreRecord>): BoardSortedCache {
+    const sorted = Array.from(bucket.values()).sort((a, b) => b.score - a.score || a.updatedAt - b.updatedAt);
+    const topList = sorted.slice(0, 20).map((r, idx) => ({
+      rank: idx + 1,
+      playerId: r.playerId,
+      nickname: r.nickname,
+      score: r.score,
+      maxCombo: r.maxCombo,
+      tierLevel: r.tierLevel,
+    }));
+    const rankByPlayerId = new Map<string, number>();
+    for (let i = 0; i < sorted.length; i += 1) {
+      rankByPlayerId.set(sorted[i].playerId, i + 1);
+    }
+    const entry: BoardSortedCache = {
+      dirty: false,
+      sorted,
+      topList,
+      rankByPlayerId,
+    };
+    this.boardSortedCache.set(bucketKey, entry);
+    return entry;
   }
 
   private checkSubmitRateLimit(callerKey: string, maxCalls: number): boolean {
@@ -146,13 +201,15 @@ export class ColorChallengeService {
     const prev = bucket.get(record.playerId);
     if (!prev || record.score > prev.score) {
       bucket.set(record.playerId, record);
+      this.markBoardDirty(bucketKey);
     }
 
-    const sorted = Array.from(bucket.values()).sort((a, b) => b.score - a.score || a.updatedAt - b.updatedAt);
-    if (sorted.length > MAX_BOARD_PLAYERS) {
+    if (bucket.size > MAX_BOARD_PLAYERS) {
+      const sorted = Array.from(bucket.values()).sort((a, b) => b.score - a.score || a.updatedAt - b.updatedAt);
       const trimmed = sorted.slice(0, MAX_BOARD_PLAYERS);
       bucket.clear();
       for (const rec of trimmed) bucket.set(rec.playerId, rec);
+      this.buildSortedCache(bucketKey, bucket);
     }
 
     // 按本局实际得分计算本局即时排名（避免历史更高分导致低分局误报「第 1 名」）
@@ -183,6 +240,7 @@ export class ColorChallengeService {
       };
       this.shadeStats.set(shadeId, acc);
     }
+    this.statsVersion += 1;
   }
 
   private pruneDailyBuckets(): void {
@@ -191,7 +249,10 @@ export class ColorChallengeService {
       .sort();
     while (dailyKeys.length > MAX_DAILY_BUCKETS) {
       const oldest = dailyKeys.shift();
-      if (oldest) this.boards.delete(oldest);
+      if (oldest) {
+        this.boards.delete(oldest);
+        this.boardSortedCache.delete(oldest);
+      }
     }
   }
 
@@ -235,9 +296,14 @@ export class ColorChallengeService {
       .slice(0, limit);
   }
 
-  /** 生成抖音信息流卡面全态 CardData（供 ALL /api/dy_card/data 调用） */
+  /** 生成抖音信息流卡面全态 CardData（供 ALL /api/dy_card/data 调用，按 dateKey + statsVersion 缓存） */
   buildDailyCardData(): CardData {
     const dateKey = getBeijingDateKey();
+    const cacheKey = this.getDailyCardCacheKey(dateKey);
+    if (this.cachedCardDataKey === cacheKey && this.cachedCardData) {
+      return this.cachedCardData;
+    }
+
     if (this.cachedWarmupDateKey !== dateKey || !this.cachedWarmupPack) {
       this.cachedWarmupPack = buildDailyCardWarmupPack(dateKey, {});
       this.cachedWarmupDateKey = dateKey;
@@ -286,7 +352,7 @@ export class ColorChallengeService {
       };
     });
 
-    return {
+    const cardData: CardData = {
       contractVersion: '2.0.0',
       displayMode: 'initial',
       views: {
@@ -302,7 +368,7 @@ export class ColorChallengeService {
         },
         result: {
           ctaLabel: '测完整30秒',
-          ctaHint: '10 大色系专场 · 100 款唇色图鉴 · 全服日榜 · AI 毒评',
+          ctaHint: '10大色系 · 100款唇色 · 全服日榜',
           previewTiers: pack.previewTiers,
         },
       },
@@ -312,6 +378,9 @@ export class ColorChallengeService {
         dateKey: pack.dateKey,
       },
     };
+    this.cachedCardDataKey = cacheKey;
+    this.cachedCardData = cardData;
+    return cardData;
   }
 
   /** 提交完整 30s 局战绩（强校验 + 限流 + 有界内存 + 服务端生成安全昵称与日期） */
@@ -356,6 +425,7 @@ export class ColorChallengeService {
     const tierLevel = getRankTier(score).level;
 
     // 1. 仅统计 100 款合法色号白名单内的翻车事件（防自混淆、单局单色刷票与 OOM）
+    let statsMutated = false;
     if (Array.isArray(rawInput.shadeEvents)) {
       const perShadeCount = new Map<string, number>();
       for (const ev of rawInput.shadeEvents.slice(0, 80)) {
@@ -370,6 +440,7 @@ export class ColorChallengeService {
           this.shadeStats.set(ev.shadeId, acc);
         }
         acc.totalAttempts += 1;
+        statsMutated = true;
         if (!ev.correct) {
           acc.wrongCount += 1;
           if (
@@ -381,6 +452,9 @@ export class ColorChallengeService {
           }
         }
       }
+    }
+    if (statsMutated) {
+      this.statsVersion += 1;
     }
 
     // 2. 更新全服排行榜（仅全色系有效成绩入榜；daily 同题赛同步计入日榜与总榜）
@@ -435,24 +509,21 @@ export class ColorChallengeService {
       };
     }
 
-    const sorted = Array.from(bucket.values()).sort((a, b) => b.score - a.score || a.updatedAt - b.updatedAt);
+    let cached = this.boardSortedCache.get(bucketKey);
+    if (!cached || cached.dirty) {
+      cached = this.buildSortedCache(bucketKey, bucket);
+    }
+
     const safePlayerId = String(playerId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-    const myIdx = safePlayerId ? sorted.findIndex((r) => r.playerId === safePlayerId) : -1;
+    const myRank = safePlayerId ? (cached.rankByPlayerId.get(safePlayerId) ?? null) : null;
 
     return {
       ok: true,
       boardKey: normalizedBoard,
       dateKey: dKey,
-      list: sorted.slice(0, 20).map((r, idx) => ({
-        rank: idx + 1,
-        playerId: r.playerId,
-        nickname: r.nickname,
-        score: r.score,
-        maxCombo: r.maxCombo,
-        tierLevel: r.tierLevel,
-      })),
-      myRank: myIdx >= 0 ? myIdx + 1 : null,
-      totalPlayers: sorted.length,
+      list: cached.topList,
+      myRank,
+      totalPlayers: cached.sorted.length,
       storageMode: 'memory',
     };
   }

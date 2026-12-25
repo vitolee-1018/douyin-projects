@@ -4,37 +4,14 @@
  * 6 只猫咪互动、备餐冰箱、3 槽防死锁订单、5 单礼盒、6 单 VIP、每日品鉴、定时补给、
  * 15 项成就、20 款图鉴、开放域榜单、3:4 拍立得摆拍、相册保存与好友串门模式。
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, Image, Text, View } from '@tarojs/components';
 import Taro, { useDidHide, useDidShow, useLoad, useShareAppMessage } from '@tarojs/taro';
-import { Button } from '@open-dy/vibecoding-sdk-taro/ui/button';
-import {
-  Award,
-  BookOpen,
-  Calendar,
-  Camera,
-  Cat,
-  Clock,
-  Coins,
-  Gift,
-  Package,
-  RefreshCw,
-  Star,
-  Store,
-  Trash2,
-  Trophy,
-  Undo2,
-  Volume2,
-  VolumeX,
-  X,
-  Zap,
-} from '@open-dy/lucide-taro';
 import {
   CATS,
   FEVER_DURATION_MS,
   ITEMS,
   MAX_ENERGY,
-  WATERCOLOR_SPRITE_SLOT,
   applyCardHandoffBonus,
   buildVisitSnapshot,
   buyMilkWithCoin,
@@ -74,7 +51,7 @@ import {
   type GameState,
   type VisitSnapshotParsed,
 } from '@/core';
-import { LANDING_ART_URLS, ORDER_ITEM_ICON_URLS } from '@/lib/art-urls';
+import { ORDER_ITEM_ICON_URLS, type ArtAssetKey } from '@/lib/art-urls';
 import {
   createEmptyArtBundle,
   loadArtBundleForCanvas,
@@ -107,6 +84,7 @@ import {
   triggerHaptic,
   type RankListResponse,
 } from '@/lib/cat-platform-adapter';
+import { BakeryButton, BakeryIcon } from '@/components/BakeryUi';
 import { CustomNavSpace } from '@/components/custom-nav-space';
 import { FloatingToast } from '@/components/FloatingToast';
 import { GameModals, type ModalType } from '@/components/GameModals';
@@ -130,9 +108,194 @@ const SHORT_ORDER_NAMES: Record<string, string> = {
   C6: '草莓巴菲',
 };
 
+function countActiveBubbles(state: GameState): number {
+  let count = 0;
+  for (let i = 0; i < state.board.length; i += 1) {
+    if (state.board[i]?.bubbleUntil) count += 1;
+  }
+  return count;
+}
+
+/** 体力 / 踩奶 Fever 倒计时叶子组件：仅在 Fever 期间独立每秒刷新，避免触发根页面整页重渲染 */
+const EnergyFeverPill = memo(function EnergyFeverPill({
+  en,
+  feverUntil,
+  onTapNoEnergy,
+}: {
+  en: number;
+  feverUntil: number;
+  onTapNoEnergy: () => void;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const feverOn = feverUntil > now;
+
+  useEffect(() => {
+    const cur = Date.now();
+    setNow(cur);
+    if (feverUntil <= cur) return;
+    const timer = setInterval(() => {
+      const next = Date.now();
+      setNow(next);
+      if (next >= feverUntil) {
+        clearInterval(timer);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [feverUntil]);
+
+  return (
+    <View
+      className={
+        feverOn
+          ? 'flex flex-row items-center gap-1 rounded-full border border-[#F07C8C] bg-[#FFEDF1] px-2 py-0.5'
+          : en <= 10
+            ? 'flex flex-row items-center gap-1 rounded-full border border-[#F07C8C] bg-[#FFF4F6] px-2 py-0.5'
+            : 'flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2 py-0.5'
+      }
+      onClick={() => {
+        if (!feverOn) onTapNoEnergy();
+      }}
+    >
+      <BakeryIcon name="zap" size={13} color={feverOn || en <= 10 ? '#EB5E74' : '#E89B4C'} />
+      <Text className="text-xs font-bold text-[#5B3E31]">
+        {feverOn ? `踩奶 ${Math.max(1, Math.ceil((feverUntil - now) / 1000))}s` : `${en}/${MAX_ENERGY}`}
+      </Text>
+      {!feverOn && en < MAX_ENERGY ? <Text className="text-xs font-bold text-[#E89B4C]">+</Text> : null}
+    </View>
+  );
+});
+
+/** 呼噜 Fever 进度条叶子组件：仅 Fever 期间独立平滑刷新进度 */
+const FeverProgressBar = memo(function FeverProgressBar({
+  feverUntil,
+  feverMeter,
+}: {
+  feverUntil: number;
+  feverMeter: number;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const feverOn = feverUntil > now;
+
+  useEffect(() => {
+    const cur = Date.now();
+    setNow(cur);
+    if (feverUntil <= cur) return;
+    const timer = setInterval(() => {
+      const next = Date.now();
+      setNow(next);
+      if (next >= feverUntil) {
+        clearInterval(timer);
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [feverUntil]);
+
+  const feverPct = feverOn
+    ? Math.max(0, Math.min(100, ((feverUntil - now) / FEVER_DURATION_MS) * 100))
+    : feverMeter || 0;
+
+  return (
+    <View className="mx-3 mb-1.5 h-1.5 shrink-0 overflow-hidden rounded-full bg-[#EFE1CD]">
+      <View
+        className={feverOn ? 'h-full rounded-full bg-[#F07C8C]' : 'h-full rounded-full bg-[#E89B4C]'}
+        style={{ width: `${Math.round(feverPct)}%` }}
+      />
+    </View>
+  );
+});
+
+/** VIP 限时双倍加急横幅叶子组件：仅 VIP 存在时独立每秒刷新倒计时 */
+const VipOrderBanner = memo(function VipOrderBanner({
+  customer,
+  req,
+  star,
+  expiresAt,
+  ready,
+  onAction,
+}: {
+  customer: string;
+  req: string;
+  star: number;
+  expiresAt: number;
+  ready: boolean;
+  onAction: () => void;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const cur = Date.now();
+    setNow(cur);
+    if (expiresAt <= cur) return;
+    const timer = setInterval(() => {
+      const next = Date.now();
+      setNow(next);
+      if (next >= expiresAt) {
+        clearInterval(timer);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [expiresAt]);
+
+  if (now >= expiresAt) return null;
+
+  return (
+    <View className="mx-3 mb-1.5 flex shrink-0 flex-row items-center justify-between gap-2 rounded-xl border border-[#F07C8C] bg-[#FFEDF1] px-2.5 py-1.5">
+      <Text className="min-w-0 flex-1 truncate whitespace-nowrap text-xs font-bold text-[#8B3345]">
+        VIP {customer} 要「{SHORT_ORDER_NAMES[req] || ITEMS[req]?.name || req}」★{star} (
+        {Math.max(1, Math.ceil((expiresAt - now) / 1000))}s)
+      </Text>
+      <BakeryButton
+        size="sm"
+        className="h-6 shrink-0 whitespace-nowrap rounded-lg bg-[#F07C8C] px-2.5 text-xs font-bold text-white"
+        onClick={onAction}
+      >
+        {ready ? '双倍交付' : '看路线'}
+      </BakeryButton>
+    </View>
+  );
+});
+
 export default function IndexPage() {
-  const initialNow = Date.now();
-  const stateRef = useRef<GameState>(loadGameState(initialNow));
+  // 惰性初始化重型对象，避免每次渲染重复读 Taro.getStorageSync 或创建丢弃实例
+  const lazyInitNowRef = useRef<number | null>(null);
+  if (lazyInitNowRef.current === null) {
+    lazyInitNowRef.current = Date.now();
+  }
+  const initialNow = lazyInitNowRef.current;
+
+  const lazyStateRef = useRef<GameState | null>(null);
+  if (lazyStateRef.current === null) {
+    lazyStateRef.current = loadGameState(initialNow);
+  }
+  const stateRef = useRef<GameState>(lazyStateRef.current);
+
+  const lazyShopArtRef = useRef<ArtBundle | null>(null);
+  if (lazyShopArtRef.current === null) {
+    lazyShopArtRef.current = createEmptyArtBundle();
+  }
+  const shopArtRef = useRef<ArtBundle>(lazyShopArtRef.current);
+
+  const lazyBoardArtRef = useRef<ArtBundle | null>(null);
+  if (lazyBoardArtRef.current === null) {
+    lazyBoardArtRef.current = createEmptyArtBundle();
+  }
+  const boardArtRef = useRef<ArtBundle>(lazyBoardArtRef.current);
+
+  const lazyAudioRef = useRef<ReturnType<typeof createBakeryAudioPlayer> | null>(null);
+  if (lazyAudioRef.current === null) {
+    lazyAudioRef.current = createBakeryAudioPlayer();
+  }
+  const audioRef = useRef<ReturnType<typeof createBakeryAudioPlayer>>(lazyAudioRef.current);
+
+  const [isCompactScreen] = useState(() => {
+    try {
+      const info = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
+      return Boolean(info && info.windowHeight > 0 && info.windowHeight <= 660);
+    } catch {
+      return false;
+    }
+  });
+
   const [renderTick, setRenderTick] = useState(0);
   const [nowMs, setNowMs] = useState(initialNow);
 
@@ -154,11 +317,13 @@ export default function IndexPage() {
   const [visitData, setVisitData] = useState<VisitSnapshotParsed | null>(null);
 
   const hiddenRef = useRef(false);
+  const overlayOpenRef = useRef(false);
   const loopActiveRef = useRef(false);
   const lastBoardTouchEndAtRef = useRef(0);
   const mountedRef = useRef(true);
   const lastActionAtRef = useRef(initialNow);
   const lastShopDrawAtRef = useRef(0);
+  const lastUiTickNowRef = useRef(initialNow);
   const boardDirtyRef = useRef(true);
   const startTimeRef = useRef(initialNow);
   const barkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -168,12 +333,12 @@ export default function IndexPage() {
   const socialRefillBusyRef = useRef(false);
 
   const boardMetricsRef = useRef<BoardLayoutMetrics | null>(null);
-  const paintFrameNowRef = useRef<(forceShop?: boolean, forceBoard?: boolean) => void>(() => {});
+  const paintFrameNowRef = useRef<
+    (forceShop?: boolean, forceBoard?: boolean) => { hasMotion: boolean; feverOn: boolean }
+  >(() => ({ hasMotion: false, feverOn: false }));
+  const wakeLoopRef = useRef<() => void>(() => {});
   const catHitTargetsRef = useRef<CatHitTarget[]>([]);
   const visitDataRef = useRef<VisitSnapshotParsed | null>(null);
-  const shopArtRef = useRef<ArtBundle>(createEmptyArtBundle());
-  const boardArtRef = useRef<ArtBundle>(createEmptyArtBundle());
-  const audioRef = useRef(createBakeryAudioPlayer());
 
   const uiRef = useRef<BoardUiOverlayState>({
     selectedIdx: -1,
@@ -206,10 +371,13 @@ export default function IndexPage() {
   }, [visitData]);
 
   const forceUiRefresh = useCallback(() => {
+    const now = Date.now();
+    lastUiTickNowRef.current = now;
     boardDirtyRef.current = true;
-    setNowMs(Date.now());
+    setNowMs(now);
     setRenderTick((v) => v + 1);
     paintFrameNowRef.current(false, true);
+    wakeLoopRef.current();
   }, []);
 
   const persistNow = useCallback(() => {
@@ -229,6 +397,7 @@ export default function IndexPage() {
   const triggerCellPop = useCallback((idx: number, dur = 260) => {
     uiRef.current.cellAnims[idx] = { until: Date.now() + dur, dur };
     boardDirtyRef.current = true;
+    wakeLoopRef.current();
   }, []);
 
   const triggerCellShake = useCallback((idx: number, dur = 320) => {
@@ -237,6 +406,7 @@ export default function IndexPage() {
     uiRef.current.shakeAnims[idx] = { until: Date.now() + dur, dur };
     boardDirtyRef.current = true;
     paintFrameNowRef.current(false, true);
+    wakeLoopRef.current();
   }, []);
 
   const pulseControl = useCallback((target: 'supply' | 'fridge') => {
@@ -271,6 +441,7 @@ export default function IndexPage() {
       });
     }
     boardDirtyRef.current = true;
+    wakeLoopRef.current();
   }, []);
 
   const syncRank = useCallback((board: 1 | 2, score: number) => {
@@ -387,15 +558,23 @@ export default function IndexPage() {
 
   // 同步绘制单帧（首帧立现、图集加载完成与切回前台时调用，杜绝空白帧）
   const paintFrameNow = useCallback(
-    (forceShop = false, forceBoard = false) => {
-      if (hiddenRef.current || !mountedRef.current) return;
+    (forceShop = false, forceBoard = false): { hasMotion: boolean; feverOn: boolean } => {
+      if (hiddenRef.current || !mountedRef.current) {
+        return { hasMotion: false, feverOn: false };
+      }
       const now = Date.now();
       const timeSec = (now - startTimeRef.current) / 1000;
       const s = stateRef.current;
       const ui = uiRef.current;
+      const feverOn = !visitDataRef.current && isFeverActive(s, now);
 
-      // 橱窗 15 FPS 绘制
-      if (shopCanvas.ctxRef.current && (forceShop || now - lastShopDrawAtRef.current >= 66)) {
+      // 非 Fever 静息态降至 5 FPS (200ms)，Fever 狂欢期维持 15 FPS (66ms)
+      const shopIntervalMs = feverOn ? 66 : 200;
+      if (
+        shopCanvas.ctxRef.current &&
+        (!overlayOpenRef.current || forceShop) &&
+        (forceShop || now - lastShopDrawAtRef.current >= shopIntervalMs)
+      ) {
         lastShopDrawAtRef.current = now;
         const rect = shopCanvas.canvasRectRef.current;
         try {
@@ -421,7 +600,7 @@ export default function IndexPage() {
         }
       }
 
-      // 检查棋盘是否有活跃动画/泡泡/粒子/拖拽
+      // 检查棋盘是否有 60fps 活跃动画（拖拽 / 粒子 / 弹窗提示 / 弹跳 / 抖动；泡泡每秒按需标脏即可）
       let hasMotion = Boolean(ui.drag?.active || ui.particles.length > 0 || ui.hintPair);
       if (!hasMotion) {
         for (const k of Object.keys(ui.cellAnims)) {
@@ -434,14 +613,6 @@ export default function IndexPage() {
       if (!hasMotion && ui.shakeAnims) {
         for (const k of Object.keys(ui.shakeAnims)) {
           if (ui.shakeAnims[Number(k)]?.until > now) {
-            hasMotion = true;
-            break;
-          }
-        }
-      }
-      if (!hasMotion) {
-        for (let i = 0; i < s.board.length; i += 1) {
-          if (s.board[i]?.bubbleUntil) {
             hasMotion = true;
             break;
           }
@@ -466,53 +637,122 @@ export default function IndexPage() {
           console.error('[cat-bakery] renderBoardCanvas error:', err);
         }
       }
+
+      return { hasMotion, feverOn };
     },
     [boardCanvas.canvasRectRef, boardCanvas.ctxRef, shopCanvas.canvasRectRef, shopCanvas.ctxRef],
   );
 
   paintFrameNowRef.current = paintFrameNow;
 
-  // 加载水彩原画图集到两个 Canvas
+  const hasRenovationProgress =
+    getTotalAreaProgress(stateRef.current) > 0 ||
+    Boolean(visitData && visitData.areas.some((v) => v > 0));
+
+  // 双 Canvas 按需拆图加载：橱窗首屏仅加载 ['bgOld', 'cats']，棋盘仅加载 ['sprites', 'locks']
   useEffect(() => {
     if (!shopCanvas.canvasReady || !shopCanvas.canvasRef.current) return;
-    loadArtBundleForCanvas(shopCanvas.canvasRef.current, shopArtRef.current, () => {
-      lastShopDrawAtRef.current = 0;
-      paintFrameNow(true, false);
-    });
+    const shopKeys: ArtAssetKey[] =
+      getTotalAreaProgress(stateRef.current) > 0 ||
+      Boolean(visitDataRef.current && visitDataRef.current.areas.some((v) => v > 0))
+        ? ['bgOld', 'bgNew', 'cats']
+        : ['bgOld', 'cats'];
+    loadArtBundleForCanvas(
+      shopCanvas.canvasRef.current,
+      shopArtRef.current,
+      () => {
+        lastShopDrawAtRef.current = 0;
+        paintFrameNow(true, false);
+      },
+      undefined,
+      shopKeys,
+    );
     paintFrameNow(true, false);
   }, [shopCanvas.canvasReady, shopCanvas.canvasEpoch, shopCanvas.canvasRef, paintFrameNow]);
 
+  // 翻新总进度 > 0 或串门已翻新小店时，按需补载 'bgNew' 并重绘橱窗
+  useEffect(() => {
+    if (!hasRenovationProgress || !shopCanvas.canvasReady || !shopCanvas.canvasRef.current) return;
+    if (shopArtRef.current.bgNew) return;
+    loadArtBundleForCanvas(
+      shopCanvas.canvasRef.current,
+      shopArtRef.current,
+      () => {
+        lastShopDrawAtRef.current = 0;
+        paintFrameNow(true, false);
+      },
+      undefined,
+      ['bgNew'],
+    );
+  }, [hasRenovationProgress, shopCanvas.canvasReady, shopCanvas.canvasRef, paintFrameNow]);
+
   useEffect(() => {
     if (!boardCanvas.canvasReady || !boardCanvas.canvasRef.current) return;
-    loadArtBundleForCanvas(boardCanvas.canvasRef.current, boardArtRef.current, () => {
-      boardDirtyRef.current = true;
-      paintFrameNow(false, true);
-    });
+    loadArtBundleForCanvas(
+      boardCanvas.canvasRef.current,
+      boardArtRef.current,
+      () => {
+        boardDirtyRef.current = true;
+        paintFrameNow(false, true);
+      },
+      undefined,
+      ['sprites', 'locks'],
+    );
     boardDirtyRef.current = true;
     paintFrameNow(false, true);
   }, [boardCanvas.canvasReady, boardCanvas.canvasEpoch, boardCanvas.canvasRef, paintFrameNow]);
 
-  // 帧循环（棋盘按需重绘，橱窗 ~15fps 轻呼吸陪伴）
+  // 自适应帧循环：有动画/Fever 时 60fps rAF；静息态 5 FPS (200ms) 低频调度；遮罩弹窗时暂停后台绘制
   const runFrame = useCallback(() => {
-    if (hiddenRef.current || !mountedRef.current) {
+    if (hiddenRef.current || !mountedRef.current || overlayOpenRef.current) {
       loopActiveRef.current = false;
       return;
     }
-    paintFrameNow(false, false);
-    if (hiddenRef.current || !mountedRef.current) {
+    const { hasMotion, feverOn } = paintFrameNow(false, false);
+    if (hiddenRef.current || !mountedRef.current || overlayOpenRef.current) {
       loopActiveRef.current = false;
       return;
     }
-    frameScheduler.scheduleNextFrame(runFrame);
+    if (hasMotion || feverOn || boardDirtyRef.current) {
+      frameScheduler.scheduleNextFrame(runFrame);
+    } else {
+      frameScheduler.scheduleDelayedFrame(runFrame, 200);
+    }
   }, [frameScheduler, paintFrameNow]);
 
   const startLoop = useCallback(() => {
-    if (hiddenRef.current || !mountedRef.current || loopActiveRef.current) return;
+    if (hiddenRef.current || !mountedRef.current || overlayOpenRef.current || loopActiveRef.current) return;
     loopActiveRef.current = true;
     frameScheduler.resume();
-    paintFrameNow(true, true);
-    frameScheduler.scheduleNextFrame(runFrame);
+    const { hasMotion, feverOn } = paintFrameNow(true, true);
+    if (hasMotion || feverOn || boardDirtyRef.current) {
+      frameScheduler.scheduleNextFrame(runFrame);
+    } else {
+      frameScheduler.scheduleDelayedFrame(runFrame, 200);
+    }
   }, [frameScheduler, paintFrameNow, runFrame]);
+
+  const wakeLoop = useCallback(() => {
+    if (hiddenRef.current || !mountedRef.current || overlayOpenRef.current) return;
+    loopActiveRef.current = true;
+    frameScheduler.resume();
+    frameScheduler.scheduleNextFrame(runFrame);
+  }, [frameScheduler, runFrame]);
+
+  wakeLoopRef.current = wakeLoop;
+
+  useEffect(() => {
+    const nextOverlayOpen = Boolean(modal !== null || photoOpen);
+    overlayOpenRef.current = nextOverlayOpen;
+    if (nextOverlayOpen) {
+      loopActiveRef.current = false;
+      frameScheduler.cancelScheduledFrame();
+    } else if (!hiddenRef.current && (shopCanvas.canvasReady || boardCanvas.canvasReady)) {
+      boardDirtyRef.current = true;
+      lastShopDrawAtRef.current = 0;
+      startLoop();
+    }
+  }, [modal, photoOpen, shopCanvas.canvasReady, boardCanvas.canvasReady, frameScheduler, startLoop]);
 
   useEffect(() => {
     if (shopCanvas.canvasReady || boardCanvas.canvasReady) {
@@ -522,15 +762,65 @@ export default function IndexPage() {
     }
   }, [shopCanvas.canvasReady, boardCanvas.canvasReady, startLoop]);
 
-  // 1 秒轻定时同步离线体力/倒计时/VIP/泡泡过期
+  // 1 秒轻定时同步离线体力/VIP/泡泡过期：仅在真实业务状态变化时触发 React 更新或棋盘重绘
   const startBusinessTimer = useCallback(() => {
     if (tickIntervalRef.current) return;
     tickIntervalRef.current = setInterval(() => {
       if (hiddenRef.current || !mountedRef.current) return;
       const now = Date.now();
-      tickTime(stateRef.current, now);
-      setNowMs(now);
-      boardDirtyRef.current = true;
+      const s = stateRef.current;
+      const prevUiNow = lastUiTickNowRef.current;
+
+      const prevEn = s.en;
+      const prevG1Chg = s.gen.G1.chg;
+      const prevG2Chg = s.gen.G2.chg;
+      const prevHasUndo = Boolean(s.lastUndo);
+      const prevHasVip = Boolean(s.vipOrder);
+      const prevDay = s.daily.dateKey;
+      const prevTeaReady = canClaimCatTea(s, prevUiNow);
+      const prevSupplyDot = getRedDotSummary(s, prevUiNow).supply;
+      const prevFeverOn = isFeverActive(s, prevUiNow);
+      const prevBubbleCount = countActiveBubbles(s);
+
+      tickTime(s, now);
+
+      const nextBubbleCount = countActiveBubbles(s);
+      const nextFeverOn = isFeverActive(s, now);
+      const nextTeaReady = canClaimCatTea(s, now);
+      const nextSupplyDot = getRedDotSummary(s, now).supply;
+
+      const bubbleChanged = nextBubbleCount !== prevBubbleCount;
+      const genBadgeChanged =
+        (prevG1Chg === 0) !== (s.gen.G1.chg === 0) ||
+        (prevG2Chg === 0) !== (s.gen.G2.chg === 0);
+
+      if (nextBubbleCount > 0 || bubbleChanged || genBadgeChanged || nextFeverOn !== prevFeverOn) {
+        boardDirtyRef.current = true;
+        wakeLoopRef.current();
+      }
+
+      const selIdx = uiRef.current.selectedIdx;
+      const selCell = selIdx >= 0 ? s.board[selIdx] : null;
+      const selectedGenChargeChanged =
+        Boolean(selCell && (selCell.id === 'G1' || selCell.id === 'G2')) &&
+        (s.gen.G1.chg !== prevG1Chg || s.gen.G2.chg !== prevG2Chg);
+
+      const uiStateChanged =
+        s.en !== prevEn ||
+        Boolean(s.lastUndo) !== prevHasUndo ||
+        Boolean(s.vipOrder) !== prevHasVip ||
+        s.daily.dateKey !== prevDay ||
+        nextTeaReady !== prevTeaReady ||
+        nextSupplyDot !== prevSupplyDot ||
+        nextFeverOn !== prevFeverOn ||
+        bubbleChanged ||
+        selectedGenChargeChanged;
+
+      if (uiStateChanged) {
+        lastUiTickNowRef.current = now;
+        setNowMs(now);
+        setRenderTick((v) => v + 1);
+      }
     }, 1000);
   }, []);
 
@@ -743,6 +1033,7 @@ export default function IndexPage() {
       drag.y = hit.y;
       if (!drag.active && Math.hypot(hit.x - drag.startX, hit.y - drag.startY) > 10) {
         drag.active = true;
+        wakeLoopRef.current();
       }
       if (drag.active) {
         boardDirtyRef.current = true;
@@ -969,11 +1260,30 @@ export default function IndexPage() {
     [forceUiRefresh, persistNow, selectCell],
   );
 
+  const handleTapNoEnergy = useCallback(() => {
+    setModal('noEnergy');
+  }, []);
+
+  const handleVipAction = useCallback(() => {
+    const cur = stateRef.current;
+    if (!cur.vipOrder) return;
+    const ready = Boolean(findBoardIndicesForReq(cur.board, [cur.vipOrder.req]));
+    if (!ready) {
+      showChainGuide(cur.vipOrder.req);
+      return;
+    }
+    const r = deliverVipOrder(cur, Date.now());
+    if (r.ok) {
+      audioRef.current.play('unlock');
+      triggerHaptic('heavy');
+      flashShopBark(`VIP 盛赞！双倍获得 ★${r.star} 和 +${r.coin} 币！`);
+      syncRank(1, cur.starSum);
+      persistNow();
+      forceUiRefresh();
+    }
+  }, [flashShopBark, forceUiRefresh, persistNow, showChainGuide, syncRank]);
+
   const s = stateRef.current;
-  const feverOn = isFeverActive(s, nowMs);
-  const feverPct = feverOn
-    ? Math.max(0, Math.min(100, ((s.feverUntil - nowMs) / FEVER_DURATION_MS) * 100))
-    : s.feverMeter || 0;
   const teaReady = canClaimCatTea(s, nowMs);
   const dots = getRedDotSummary(s, nowMs);
   const selectedCell = selectedIdx >= 0 ? s.board[selectedIdx] : null;
@@ -982,15 +1292,7 @@ export default function IndexPage() {
   const showItemStrip = Boolean(selectedCell || guideChainText || hasUndo);
   const hasVisitBanner = Boolean(visitData);
   const hasVipBanner = Boolean(s.vipOrder && s.vipOrder.expiresAt > nowMs);
-
-  const isCompactScreen = (() => {
-    try {
-      const info = typeof Taro.getSystemInfoSync === 'function' ? Taro.getSystemInfoSync() : null;
-      return Boolean(info && info.windowHeight > 0 && info.windowHeight <= 660);
-    } catch {
-      return false;
-    }
-  })();
+  const vipReady = hasVipBanner && s.vipOrder ? Boolean(findBoardIndicesForReq(s.board, [s.vipOrder.req])) : false;
 
   // 布局高度受横幅影响时，同步重测两个 Canvas 的 rect 与缓冲尺寸，杜绝触摸错位
   useEffect(() => {
@@ -1012,7 +1314,7 @@ export default function IndexPage() {
           <Text className="text-xs font-bold text-[#8B3345]">
             正在串门「{visitData.shopName}」· ★{visitData.starSum}
           </Text>
-          <Button
+          <BakeryButton
             size="sm"
             className="h-6 rounded-lg bg-[#E89B4C] px-2.5 text-xs font-bold text-white"
             onClick={() => {
@@ -1021,45 +1323,28 @@ export default function IndexPage() {
             }}
           >
             我也要开店
-          </Button>
+          </BakeryButton>
         </View>
       ) : null}
 
       {/* 顶部 HUD + 双态音效开关 */}
       <View className="flex shrink-0 flex-row items-center justify-between px-3 py-1">
         <View className="flex flex-row items-center gap-1.5">
-          <View
-            className={
-              feverOn
-                ? 'flex flex-row items-center gap-1 rounded-full border border-[#F07C8C] bg-[#FFEDF1] px-2 py-0.5'
-                : s.en <= 10
-                  ? 'flex flex-row items-center gap-1 rounded-full border border-[#F07C8C] bg-[#FFF4F6] px-2 py-0.5'
-                  : 'flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2 py-0.5'
-            }
-            onClick={() => {
-              if (!feverOn) setModal('noEnergy');
-            }}
-          >
-            <Zap size={13} color={feverOn || s.en <= 10 ? '#EB5E74' : '#E89B4C'} strokeWidth={2.4} />
-            <Text className="text-xs font-bold text-[#5B3E31]">
-              {feverOn
-                ? `踩奶 ${Math.max(1, Math.ceil((s.feverUntil - nowMs) / 1000))}s`
-                : `${s.en}/${MAX_ENERGY}`}
-            </Text>
-            {!feverOn && s.en < MAX_ENERGY ? (
-              <Text className="text-xs font-bold text-[#E89B4C]">+</Text>
-            ) : null}
-          </View>
+          <EnergyFeverPill
+            en={s.en}
+            feverUntil={s.feverUntil}
+            onTapNoEnergy={handleTapNoEnergy}
+          />
           <View className="flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2 py-0.5">
-            <Star size={13} color="#E89B4C" strokeWidth={2.4} />
+            <BakeryIcon name="star" size={13} color="#E89B4C" />
             <Text className="text-xs font-bold text-[#5B3E31]">{s.star}</Text>
           </View>
           <View className="flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2 py-0.5">
-            <Coins size={13} color="#D9863B" strokeWidth={2.2} />
+            <BakeryIcon name="coins" size={13} color="#D9863B" />
             <Text className="text-xs font-bold text-[#5B3E31]">{s.coin}</Text>
           </View>
           <View className="flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2 py-0.5">
-            <Cat size={13} color="#F07C8C" strokeWidth={2.2} />
+            <BakeryIcon name="cat" size={13} color="#F07C8C" />
             <Text className="text-xs font-bold text-[#5B3E31]">{s.cats.unlocked.length}/6</Text>
           </View>
         </View>
@@ -1074,21 +1359,16 @@ export default function IndexPage() {
           }}
         >
           {s.muted ? (
-            <VolumeX size={13} color="#9C7A65" strokeWidth={2.2} />
+            <BakeryIcon name="volumeX" size={13} color="#9C7A65" />
           ) : (
-            <Volume2 size={13} color="#5B3E31" strokeWidth={2.2} />
+            <BakeryIcon name="volume2" size={13} color="#5B3E31" />
           )}
           <Text className="text-xs font-semibold text-[#5B3E31]">{s.muted ? '音效关' : '音效开'}</Text>
         </View>
       </View>
 
       {/* 呼噜 Fever 进度条 */}
-      <View className="mx-3 mb-1.5 h-1.5 shrink-0 overflow-hidden rounded-full bg-[#EFE1CD]">
-        <View
-          className={feverOn ? 'h-full rounded-full bg-[#F07C8C]' : 'h-full rounded-full bg-[#E89B4C]'}
-          style={{ width: `${Math.round(feverPct)}%` }}
-        />
-      </View>
+      <FeverProgressBar feverUntil={s.feverUntil} feverMeter={s.feverMeter} />
 
       {/* 上半屏：法式甜品店实景橱窗 Canvas */}
       <View
@@ -1136,7 +1416,7 @@ export default function IndexPage() {
               }
             }}
           >
-            <Zap size={12} color="#FFFFFF" />
+            <BakeryIcon name="zap" size={12} color="#FFFFFF" />
             <Text className="text-xs font-bold text-white">蹭猫猫茶 +10</Text>
           </View>
         ) : null}
@@ -1146,7 +1426,7 @@ export default function IndexPage() {
           className="absolute top-2 right-2 flex flex-row items-center gap-1 rounded-full border border-[#E89B4C] bg-[#FFFBF4]/95 px-2.5 py-1 shadow-sm"
           onClick={() => setPhotoOpen(true)}
         >
-          <Camera size={12} color="#C76E24" strokeWidth={2.2} />
+          <BakeryIcon name="camera" size={12} color="#C76E24" />
           <Text className="text-xs font-bold text-[#5B3E31]">晒小店</Text>
         </View>
 
@@ -1161,7 +1441,7 @@ export default function IndexPage() {
       {/* 连单礼盒 + 补给 / 成就快捷条（今日品鉴并入右侧订单卡，还原原版清爽排布） */}
       <View className="mx-3 mb-1.5 flex shrink-0 flex-row items-center justify-between gap-1.5">
         <View className="flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFF3DE] px-2.5 py-0.5">
-          <Gift size={12} color="#C76E24" />
+          <BakeryIcon name="gift" size={12} color="#C76E24" />
           <Text className="text-xs font-bold text-[#8F4F1C]">连单礼盒 {s.orderStreak}/5</Text>
         </View>
 
@@ -1177,7 +1457,7 @@ export default function IndexPage() {
               setModal('supply');
             }}
           >
-            <Clock size={12} color="#5B3E31" />
+            <BakeryIcon name="clock" size={12} color="#5B3E31" />
             <Text className="text-xs font-bold text-[#5B3E31]">补给</Text>
             {dots.supply > 0 ? <View className="h-2 w-2 rounded-full bg-[#F07C8C]" /> : null}
           </View>
@@ -1185,7 +1465,7 @@ export default function IndexPage() {
             className="relative flex flex-row items-center gap-1 rounded-full border border-[#E5D3BC] bg-[#FFFBF4] px-2.5 py-0.5"
             onClick={() => setModal('ach')}
           >
-            <Award size={12} color="#C76E24" />
+            <BakeryIcon name="award" size={12} color="#C76E24" />
             <Text className="text-xs font-bold text-[#5B3E31]">成就</Text>
             {dots.ach > 0 ? <View className="h-2 w-2 rounded-full bg-[#F07C8C]" /> : null}
           </View>
@@ -1193,39 +1473,18 @@ export default function IndexPage() {
       </View>
 
       {/* VIP 限时双倍加急横幅 */}
-      {s.vipOrder && nowMs < s.vipOrder.expiresAt ? (
-        <View className="mx-3 mb-1.5 flex shrink-0 flex-row items-center justify-between gap-2 rounded-xl border border-[#F07C8C] bg-[#FFEDF1] px-2.5 py-1.5">
-          <Text className="min-w-0 flex-1 truncate whitespace-nowrap text-xs font-bold text-[#8B3345]">
-            VIP {s.vipOrder.customer} 要「
-            {SHORT_ORDER_NAMES[s.vipOrder.req] || ITEMS[s.vipOrder.req]?.name || s.vipOrder.req}」★
-            {s.vipOrder.star} ({Math.max(1, Math.ceil((s.vipOrder.expiresAt - nowMs) / 1000))}s)
-          </Text>
-          <Button
-            size="sm"
-            className="h-6 shrink-0 whitespace-nowrap rounded-lg bg-[#F07C8C] px-2.5 text-xs font-bold text-white"
-            onClick={() => {
-              const ready = Boolean(findBoardIndicesForReq(s.board, [s.vipOrder!.req]));
-              if (!ready) {
-                showChainGuide(s.vipOrder!.req);
-                return;
-              }
-              const r = deliverVipOrder(s, Date.now());
-              if (r.ok) {
-                audioRef.current.play('unlock');
-                triggerHaptic('heavy');
-                flashShopBark(`VIP 盛赞！双倍获得 ★${r.star} 和 +${r.coin} 币！`);
-                syncRank(1, s.starSum);
-                persistNow();
-                forceUiRefresh();
-              }
-            }}
-          >
-            {findBoardIndicesForReq(s.board, [s.vipOrder.req]) ? '双倍交付' : '看路线'}
-          </Button>
-        </View>
+      {hasVipBanner && s.vipOrder ? (
+        <VipOrderBanner
+          customer={s.vipOrder.customer}
+          req={s.vipOrder.req}
+          star={s.vipOrder.star}
+          expiresAt={s.vipOrder.expiresAt}
+          ready={vipReady}
+          onAction={handleVipAction}
+        />
       ) : null}
 
-      {/* 3 槽订单 + 右侧今日品鉴卡（还原原版紧凑单行排版，双品横排不换行、不占高度） */}
+      {/* 3 槽订单 + 右侧今日品鉴卡（优先独立小图，高阶品用轻量徽章兜底，绝不在 DOM 重复解码 84KB 全量雪碧图） */}
       <View className="mx-3 mb-1.5 flex shrink-0 flex-row items-stretch gap-1.5">
         {s.orders.map((order) => {
           const matched = Boolean(findBoardIndicesForReq(s.board, order.req));
@@ -1286,7 +1545,7 @@ export default function IndexPage() {
                       }
                     }}
                   >
-                    <RefreshCw size={10} color="#5B3E31" />
+                    <BakeryIcon name="refreshCw" size={10} color="#5B3E31" />
                   </View>
                 ) : null}
               </View>
@@ -1297,7 +1556,6 @@ export default function IndexPage() {
                   const hasOne = Boolean(findBoardIndicesForReq(s.board, [reqId]));
                   const label = SHORT_ORDER_NAMES[reqId] || def?.name || reqId;
                   const iconUrl = ORDER_ITEM_ICON_URLS[reqId];
-                  const slot = WATERCOLOR_SPRITE_SLOT[reqId];
                   return (
                     <View
                       key={`${reqId}-${j}`}
@@ -1307,22 +1565,19 @@ export default function IndexPage() {
                     >
                       {iconUrl ? (
                         <Image src={iconUrl} mode="aspectFit" className="h-3.5 w-3.5 shrink-0" />
-                      ) : slot ? (
-                        <View className="relative h-3.5 w-3.5 shrink-0 overflow-hidden rounded-sm">
-                          <Image
-                            src={LANDING_ART_URLS.sprites}
-                            mode="scaleToFill"
-                            style={{
-                              position: 'absolute',
-                              width: '98px',
-                              height: '56px',
-                              left: `${-slot.col * 14}px`,
-                              top: `${-slot.row * 14}px`,
-                              maxWidth: 'none',
-                            }}
-                          />
+                      ) : (
+                        <View
+                          className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border border-[#5B3E31]/40"
+                          style={{ backgroundColor: def?.color || '#F3D2A2' }}
+                        >
+                          <Text
+                            className="font-bold leading-none text-[#5B3E31]"
+                            style={{ fontSize: '8px', lineHeight: '10px' }}
+                          >
+                            {def?.level ?? '★'}
+                          </Text>
                         </View>
-                      ) : null}
+                      )}
                       <Text
                         className={
                           hasOne
@@ -1364,7 +1619,7 @@ export default function IndexPage() {
             今日品鉴
           </Text>
           <View className="flex flex-row items-center gap-0.5">
-            <Calendar size={11} color="#C76E24" />
+            <BakeryIcon name="calendar" size={11} color="#C76E24" />
             <Text className="whitespace-nowrap text-xs font-semibold leading-none text-[#9C7A65]">
               {s.daily.done ? '已完' : `${s.daily.delivered.filter(Boolean).length}/3`}
             </Text>
@@ -1393,13 +1648,13 @@ export default function IndexPage() {
           <View className="absolute inset-3 flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#E5D3BC] bg-[#FDF6EC]/95">
             <Text className="text-sm font-bold text-[#5B3E31]">棋盘画布加载失败</Text>
             <Text className="text-xs text-[#9C7A65]">点击下方按钮即可重新初始化棋盘</Text>
-            <Button
+            <BakeryButton
               size="sm"
               className="rounded-xl bg-[#E89B4C] px-4 text-xs font-bold text-white"
               onClick={() => boardCanvas.initCanvas(0)}
             >
               重新加载棋盘
-            </Button>
+            </BakeryButton>
           </View>
         ) : !boardCanvas.canvasReady ? (
           <View className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-2xl bg-[#FDF6EC]/80">
@@ -1445,7 +1700,7 @@ export default function IndexPage() {
 
             <View className="flex shrink-0 flex-row items-center gap-1.5">
               {hasUndo ? (
-                <Button
+                <BakeryButton
                   size="sm"
                   className="flex flex-row items-center gap-1 rounded-lg bg-[#E89B4C] px-2.5 text-xs font-bold text-white"
                   onClick={() => {
@@ -1459,13 +1714,13 @@ export default function IndexPage() {
                     }
                   }}
                 >
-                  <Undo2 size={12} color="#FFFFFF" />
+                  <BakeryIcon name="undo2" size={12} color="#FFFFFF" />
                   <Text className="text-xs font-bold text-white">撤销</Text>
-                </Button>
+                </BakeryButton>
               ) : null}
 
               {selectedCell && selectedCell.bubbleUntil ? (
-                <Button
+                <BakeryButton
                   size="sm"
                   className="rounded-lg bg-[#F07C8C] px-2.5 text-xs font-bold text-white"
                   onClick={() => {
@@ -1484,19 +1739,19 @@ export default function IndexPage() {
                   }}
                 >
                   {selectedCell.bubbleCoin || 10}币戳破
-                </Button>
+                </BakeryButton>
               ) : selectedCell && selectedDef ? (
                 <>
                   {selectedDef.isGenerator ? (
-                    <Button
+                    <BakeryButton
                       size="sm"
                       className="rounded-lg bg-[#E89B4C] px-2.5 text-xs font-bold text-white"
                       onClick={() => handleGeneratorTap(selectedIdx)}
                     >
                       点我出料
-                    </Button>
+                    </BakeryButton>
                   ) : selectedDef.isConsumable ? (
-                    <Button
+                    <BakeryButton
                       size="sm"
                       className="rounded-lg bg-[#7CB798] px-2.5 text-xs font-bold text-white"
                       onClick={() => {
@@ -1514,10 +1769,10 @@ export default function IndexPage() {
                       }}
                     >
                       立即使用
-                    </Button>
+                    </BakeryButton>
                   ) : (
                     <>
-                      <Button
+                      <BakeryButton
                         size="sm"
                         variant="outline"
                         className="rounded-lg border-[#7CB798] bg-[#EEF9F2] px-2 text-xs font-bold text-[#2F5C45]"
@@ -1536,9 +1791,9 @@ export default function IndexPage() {
                         }}
                       >
                         存冰箱
-                      </Button>
+                      </BakeryButton>
                       {!selectedDef.commemorative ? (
-                        <Button
+                        <BakeryButton
                           size="sm"
                           variant="outline"
                           className="flex flex-row items-center gap-0.5 rounded-lg border-[#F07C8C] bg-[#FFEDF1] px-2 text-xs font-bold text-[#8B3345]"
@@ -1551,9 +1806,9 @@ export default function IndexPage() {
                             }
                           }}
                         >
-                          <Trash2 size={11} color="#8B3345" />
+                          <BakeryIcon name="trash2" size={11} color="#8B3345" />
                           <Text className="text-xs font-bold text-[#8B3345]">卖{selectedDef.sellCoin}</Text>
-                        </Button>
+                        </BakeryButton>
                       ) : null}
                     </>
                   )}
@@ -1564,7 +1819,7 @@ export default function IndexPage() {
                 className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F3E6D3]"
                 onClick={() => selectCell(-1)}
               >
-                <X size={14} color="#5B3E31" />
+                <BakeryIcon name="x" size={14} color="#5B3E31" />
               </View>
             </View>
           </View>
@@ -1582,7 +1837,7 @@ export default function IndexPage() {
               }}
             >
               <View className="flex h-6 w-6 items-center justify-center">
-                <Package size={18} color="#5B3E31" strokeWidth={2} />
+                <BakeryIcon name="package" size={18} color="#5B3E31" />
               </View>
               <Text className="text-xs font-bold text-[#5B3E31]">冰箱</Text>
               <Text className="text-xs text-[#9C7A65]">
@@ -1592,7 +1847,7 @@ export default function IndexPage() {
 
             <View className="relative flex flex-col items-center py-0.5" onClick={() => setModal('renovate')}>
               <View className="flex h-6 w-6 items-center justify-center">
-                <Store size={18} color="#C76E24" strokeWidth={2} />
+                <BakeryIcon name="store" size={18} color="#C76E24" />
               </View>
               <Text className="text-xs font-bold text-[#5B3E31]">装修</Text>
               <Text className="text-xs text-[#9C7A65]">{getTotalAreaProgress(s)}/10</Text>
@@ -1603,7 +1858,7 @@ export default function IndexPage() {
 
             <View className="flex flex-col items-center py-0.5" onClick={() => setModal('cats')}>
               <View className="flex h-6 w-6 items-center justify-center">
-                <Cat size={18} color="#F07C8C" strokeWidth={2} />
+                <BakeryIcon name="cat" size={18} color="#F07C8C" />
               </View>
               <Text className="text-xs font-bold text-[#5B3E31]">猫咪</Text>
               <Text className="text-xs text-[#9C7A65]">{s.cats.unlocked.length}/6</Text>
@@ -1611,7 +1866,7 @@ export default function IndexPage() {
 
             <View className="relative flex flex-col items-center py-0.5" onClick={() => setModal('dex')}>
               <View className="flex h-6 w-6 items-center justify-center">
-                <BookOpen size={18} color="#5F9E7E" strokeWidth={2} />
+                <BakeryIcon name="bookOpen" size={18} color="#5F9E7E" />
               </View>
               <Text className="text-xs font-bold text-[#5B3E31]">图鉴</Text>
               <Text className="text-xs text-[#9C7A65]">{s.dex.length}/20</Text>
@@ -1622,7 +1877,7 @@ export default function IndexPage() {
 
             <View className="flex flex-col items-center py-0.5" onClick={() => void openLeaderboard(1)}>
               <View className="flex h-6 w-6 items-center justify-center">
-                <Trophy size={18} color="#E89B4C" strokeWidth={2} />
+                <BakeryIcon name="trophy" size={18} color="#E89B4C" />
               </View>
               <Text className="text-xs font-bold text-[#5B3E31]">榜单</Text>
               <Text className="text-xs text-[#9C7A65]">排名</Text>
@@ -1631,256 +1886,260 @@ export default function IndexPage() {
         )}
       </View>
 
-      {/* 业务弹窗集合 */}
-      <GameModals
-        modal={modal}
-        state={s}
-        nowMs={nowMs}
-        storyCat={storyCat}
-        confirmSellIdx={confirmSellIdx}
-        rankTab={rankTab}
-        rankLoading={rankLoading}
-        rankError={rankError}
-        rankData={rankData}
-        tutStep={tutStep}
-        onClose={closeModal}
-        onRetryRank={() => void openLeaderboard(rankTab)}
-        onRenovate={(areaIdx) => {
-          const r = renovateArea(s, areaIdx, Date.now());
-          if (!r.ok) {
-            audioRef.current.play('error');
-            showToastSafe(r.reason === 'no_star' ? `还需要 ★${(r.need || 0) - s.star}` : '该区域已满级');
-            return;
-          }
-          audioRef.current.play('unlock');
-          triggerHaptic('heavy');
-          syncRank(1, s.starSum);
-          persistNow();
-          if (r.unlockedCat) {
-            setStoryCat(r.unlockedCat);
-            setModal('catStory');
-          } else {
-            showToastSafe(`翻新完成：${r.tier.title}！`, 'success');
-          }
-          if (r.unlockedChestIdx >= 0) triggerCellPop(r.unlockedChestIdx, 360);
-          if (r.grantedCommemorative) {
-            flashShopBark('全店 10/10 满级盛典！获赠纪念甜品「猫猫庆典三层蛋糕」！');
-          }
-          forceUiRefresh();
-        }}
-        onPetCat={(catId) => {
-          const res = petCat(s, catId, Date.now());
-          if (res.ok) {
-            audioRef.current.play(res.feverTriggered ? 'unlock' : 'pet');
-            triggerHaptic('light');
-            showToastSafe(res.energyGain > 0 ? `摸摸回体 +${res.energyGain}⚡！` : res.bark);
-            persistNow();
-            forceUiRefresh();
-          }
-        }}
-        onClaimDex={(itemId) => {
-          const r = claimDexReward(s, itemId);
-          if (r.ok) {
-            audioRef.current.play('order');
-            showToastSafe(`首发现奖励：★${r.reward.star} +${r.reward.coin}币！`, 'success');
+      {/* 业务弹窗集合（按需挂载，modal === null 时不占位渲染） */}
+      {modal !== null ? (
+        <GameModals
+          modal={modal}
+          state={s}
+          nowMs={nowMs}
+          storyCat={storyCat}
+          confirmSellIdx={confirmSellIdx}
+          rankTab={rankTab}
+          rankLoading={rankLoading}
+          rankError={rankError}
+          rankData={rankData}
+          tutStep={tutStep}
+          onClose={closeModal}
+          onRetryRank={() => void openLeaderboard(rankTab)}
+          onRenovate={(areaIdx) => {
+            const r = renovateArea(s, areaIdx, Date.now());
+            if (!r.ok) {
+              audioRef.current.play('error');
+              showToastSafe(r.reason === 'no_star' ? `还需要 ★${(r.need || 0) - s.star}` : '该区域已满级');
+              return;
+            }
+            audioRef.current.play('unlock');
+            triggerHaptic('heavy');
             syncRank(1, s.starSum);
             persistNow();
-            forceUiRefresh();
-          }
-        }}
-        onTakeFridge={(fridgeIdx) => {
-          const r = takeFromFridge(s, fridgeIdx);
-          if (r.ok) {
-            audioRef.current.play('spawn');
-            triggerCellPop(r.toIdx, 280);
-            showToastSafe('已取出到棋盘！');
-            persistNow();
-            forceUiRefresh();
-          } else {
-            audioRef.current.play('error');
-            showToastSafe(r.message || '棋盘满啦');
-          }
-        }}
-        onBuyMilk={() => {
-          const r = buyMilkWithCoin(s, Date.now());
-          if (r.ok) {
-            audioRef.current.play('order');
-            triggerCellPop(r.idx, 300);
-            showToastSafe('兑换小猫奶瓶成功！已放到棋盘上', 'success');
-            persistNow();
-            forceUiRefresh();
-          } else {
-            audioRef.current.play('error');
-            showToastSafe(
-              r.reason === 'no_coin'
-                ? `金币不足（需要 ${r.price} 币）`
-                : r.reason === 'daily_limit'
-                  ? '今日 5 次奶瓶已兑完，明天再来~'
-                  : '棋盘没有空位啦',
-            );
-          }
-        }}
-        onClaimTimedSupply={() => {
-          const r = claimTimedSupply(s, Date.now());
-          if (r.ok) {
-            audioRef.current.play('order');
-            showToastSafe(`领取成功！体力 +${r.energy}⚡`, 'success');
-            persistNow();
-            forceUiRefresh();
-          } else {
-            audioRef.current.play('error');
-            showToastSafe('补给盒还在冷却中哦~');
-          }
-        }}
-        onClaimMeal={(slotId) => {
-          const r = claimMealSupply(s, slotId, Date.now());
-          if (r.ok) {
-            audioRef.current.play('unlock');
-            if (r.dropIdx >= 0) triggerCellPop(r.dropIdx, 300);
-            showToastSafe(`领到 +${r.energy}⚡ 和 1 瓶小猫奶瓶！`, 'success');
-            persistNow();
-            forceUiRefresh();
-          } else {
-            audioRef.current.play('error');
-            showToastSafe('当前时段未开放或已领取');
-          }
-        }}
-        onClaimAch={(achId) => {
-          const r = claimAchievement(s, achId);
-          if (r.ok) {
-            audioRef.current.play('unlock');
-            showToastSafe(
-              r.energy > 0
-                ? `成就领奖 ★${r.star} +${r.energy}⚡！头衔：${r.shopTitle}`
-                : `成就领奖 ★${r.star} +${r.coin}币！头衔：${r.shopTitle}`,
-              'success',
-            );
-            syncRank(1, s.starSum);
-            persistNow();
-            forceUiRefresh();
-          }
-        }}
-        onDeliverDaily={(dishIdx) => {
-          const r = deliverDailyDish(s, dishIdx, Date.now());
-          if (r.ok) {
-            audioRef.current.play(r.allDone ? 'unlock' : 'order');
-            if (r.allDone) {
-              showToastSafe(`今日品鉴达成！得分 ${r.dailyScore}，解锁金牌印章！`, 'success');
-              syncRank(2, r.dailyScore);
-              syncRank(1, s.starSum);
+            if (r.unlockedCat) {
+              setStoryCat(r.unlockedCat);
+              setModal('catStory');
             } else {
-              showToastSafe('今日品鉴交付一道，继续加油！');
+              showToastSafe(`翻新完成：${r.tier.title}！`, 'success');
             }
-            persistNow();
+            if (r.unlockedChestIdx >= 0) triggerCellPop(r.unlockedChestIdx, 360);
+            if (r.grantedCommemorative) {
+              flashShopBark('全店 10/10 满级盛典！获赠纪念甜品「猫猫庆典三层蛋糕」！');
+            }
             forceUiRefresh();
-          }
-        }}
-        onGuideItem={showChainGuide}
-        onSwitchRankTab={(tab) => void openLeaderboard(tab)}
-        onConfirmSell={(idx) => {
-          setModal(null);
-          performSell(idx);
-        }}
-        onSaveShopName={async (raw) => {
-          const res = await censorShopName(raw);
-          if (!mountedRef.current) return res;
-          if (res.ok && res.status === 'passed' && res.shopName) {
-            const safeName = res.shopName;
-            const cur = stateRef.current;
-            cur.shopName = safeName;
-            markVerifiedShopName(safeName);
-            persistNow();
-            if (cur.starSum > 0) {
-              syncRank(1, cur.starSum);
-            }
-            if (cur.daily.done && cur.daily.score > 0) {
-              syncRank(2, cur.daily.score);
-            }
-            showToastSafe(`店名已更新为「${safeName}」`, 'success');
-            forceUiRefresh();
-            closeModal();
-            return res;
-          }
-          audioRef.current.play('error');
-          showToastSafe(res.message || '内容安全审核未通过，请修改后重试');
-          return res;
-        }}
-        onSocialRefill={async (kind) => {
-          if (s.en >= MAX_ENERGY) {
-            showToastSafe('当前体力已满，用完后再来加满更划算哦~');
-            return;
-          }
-          if (socialRefillBusyRef.current) return;
-          socialRefillBusyRef.current = true;
-          try {
-            let degradedFollow = false;
-            if (kind === 'follow') {
-              const attempt = await followAwemeUserSafe();
-              degradedFollow = attempt.status === 'unavailable';
-            }
-            const r = claimSocialEnergyRefill(s, kind, Date.now());
-            if (r.ok) {
-              audioRef.current.play('unlock');
-              triggerHaptic('medium');
+          }}
+          onPetCat={(catId) => {
+            const res = petCat(s, catId, Date.now());
+            if (res.ok) {
+              audioRef.current.play(res.feverTriggered ? 'unlock' : 'pet');
+              triggerHaptic('light');
+              showToastSafe(res.energyGain > 0 ? `摸摸回体 +${res.energyGain}⚡！` : res.bark);
               persistNow();
               forceUiRefresh();
-              setModal(null);
-              if (kind === 'follow') {
-                showToastSafe(
-                  degradedFollow
-                    ? `点左上角「关注」支持小店，已先加满至 ${r.energy}/${MAX_ENERGY}⚡`
-                    : `感谢关注！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`,
-                  'success',
-                );
-              } else {
-                showToastSafe(`分享成功！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`, 'success');
-              }
+            }
+          }}
+          onClaimDex={(itemId) => {
+            const r = claimDexReward(s, itemId);
+            if (r.ok) {
+              audioRef.current.play('order');
+              showToastSafe(`首发现奖励：★${r.reward.star} +${r.reward.coin}币！`, 'success');
+              syncRank(1, s.starSum);
+              persistNow();
+              forceUiRefresh();
+            }
+          }}
+          onTakeFridge={(fridgeIdx) => {
+            const r = takeFromFridge(s, fridgeIdx);
+            if (r.ok) {
+              audioRef.current.play('spawn');
+              triggerCellPop(r.toIdx, 280);
+              showToastSafe('已取出到棋盘！');
+              persistNow();
+              forceUiRefresh();
+            } else {
+              audioRef.current.play('error');
+              showToastSafe(r.message || '棋盘满啦');
+            }
+          }}
+          onBuyMilk={() => {
+            const r = buyMilkWithCoin(s, Date.now());
+            if (r.ok) {
+              audioRef.current.play('order');
+              triggerCellPop(r.idx, 300);
+              showToastSafe('兑换小猫奶瓶成功！已放到棋盘上', 'success');
+              persistNow();
+              forceUiRefresh();
             } else {
               audioRef.current.play('error');
               showToastSafe(
-                kind === 'follow' ? '关注满体福利已领取过啦~' : '今日分享加满次数已用完，明天再来~',
-                'warn',
+                r.reason === 'no_coin'
+                  ? `金币不足（需要 ${r.price} 币）`
+                  : r.reason === 'daily_limit'
+                    ? '今日 5 次奶瓶已兑完，明天再来~'
+                    : '棋盘没有空位啦',
               );
             }
-          } finally {
-            socialRefillBusyRef.current = false;
-          }
-        }}
-        onOpenSupply={() => setModal('supply')}
-        onOpenPhoto={() => setPhotoOpen(true)}
-        onReplayTutorial={() => {
-          setTutStep(0);
-          setModal('tutorial');
-        }}
-        onTutNext={() => {
-          if (tutStep >= 4) {
+          }}
+          onClaimTimedSupply={() => {
+            const r = claimTimedSupply(s, Date.now());
+            if (r.ok) {
+              audioRef.current.play('order');
+              showToastSafe(`领取成功！体力 +${r.energy}⚡`, 'success');
+              persistNow();
+              forceUiRefresh();
+            } else {
+              audioRef.current.play('error');
+              showToastSafe('补给盒还在冷却中哦~');
+            }
+          }}
+          onClaimMeal={(slotId) => {
+            const r = claimMealSupply(s, slotId, Date.now());
+            if (r.ok) {
+              audioRef.current.play('unlock');
+              if (r.dropIdx >= 0) triggerCellPop(r.dropIdx, 300);
+              showToastSafe(`领到 +${r.energy}⚡ 和 1 瓶小猫奶瓶！`, 'success');
+              persistNow();
+              forceUiRefresh();
+            } else {
+              audioRef.current.play('error');
+              showToastSafe('当前时段未开放或已领取');
+            }
+          }}
+          onClaimAch={(achId) => {
+            const r = claimAchievement(s, achId);
+            if (r.ok) {
+              audioRef.current.play('unlock');
+              showToastSafe(
+                r.energy > 0
+                  ? `成就领奖 ★${r.star} +${r.energy}⚡！头衔：${r.shopTitle}`
+                  : `成就领奖 ★${r.star} +${r.coin}币！头衔：${r.shopTitle}`,
+                'success',
+              );
+              syncRank(1, s.starSum);
+              persistNow();
+              forceUiRefresh();
+            }
+          }}
+          onDeliverDaily={(dishIdx) => {
+            const r = deliverDailyDish(s, dishIdx, Date.now());
+            if (r.ok) {
+              audioRef.current.play(r.allDone ? 'unlock' : 'order');
+              if (r.allDone) {
+                showToastSafe(`今日品鉴达成！得分 ${r.dailyScore}，解锁金牌印章！`, 'success');
+                syncRank(2, r.dailyScore);
+                syncRank(1, s.starSum);
+              } else {
+                showToastSafe('今日品鉴交付一道，继续加油！');
+              }
+              persistNow();
+              forceUiRefresh();
+            }
+          }}
+          onGuideItem={showChainGuide}
+          onSwitchRankTab={(tab) => void openLeaderboard(tab)}
+          onConfirmSell={(idx) => {
+            setModal(null);
+            performSell(idx);
+          }}
+          onSaveShopName={async (raw) => {
+            const res = await censorShopName(raw);
+            if (!mountedRef.current) return res;
+            if (res.ok && res.status === 'passed' && res.shopName) {
+              const safeName = res.shopName;
+              const cur = stateRef.current;
+              cur.shopName = safeName;
+              markVerifiedShopName(safeName);
+              persistNow();
+              if (cur.starSum > 0) {
+                syncRank(1, cur.starSum);
+              }
+              if (cur.daily.done && cur.daily.score > 0) {
+                syncRank(2, cur.daily.score);
+              }
+              showToastSafe(`店名已更新为「${safeName}」`, 'success');
+              forceUiRefresh();
+              closeModal();
+              return res;
+            }
+            audioRef.current.play('error');
+            showToastSafe(res.message || '内容安全审核未通过，请修改后重试');
+            return res;
+          }}
+          onSocialRefill={async (kind) => {
+            if (s.en >= MAX_ENERGY) {
+              showToastSafe('当前体力已满，用完后再来加满更划算哦~');
+              return;
+            }
+            if (socialRefillBusyRef.current) return;
+            socialRefillBusyRef.current = true;
+            try {
+              let degradedFollow = false;
+              if (kind === 'follow') {
+                const attempt = await followAwemeUserSafe();
+                degradedFollow = attempt.status === 'unavailable';
+              }
+              const r = claimSocialEnergyRefill(s, kind, Date.now());
+              if (r.ok) {
+                audioRef.current.play('unlock');
+                triggerHaptic('medium');
+                persistNow();
+                forceUiRefresh();
+                setModal(null);
+                if (kind === 'follow') {
+                  showToastSafe(
+                    degradedFollow
+                      ? `点左上角「关注」支持小店，已先加满至 ${r.energy}/${MAX_ENERGY}⚡`
+                      : `感谢关注！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`,
+                    'success',
+                  );
+                } else {
+                  showToastSafe(`分享成功！体力已加满至 ${r.energy}/${MAX_ENERGY}⚡`, 'success');
+                }
+              } else {
+                audioRef.current.play('error');
+                showToastSafe(
+                  kind === 'follow' ? '关注满体福利已领取过啦~' : '今日分享加满次数已用完，明天再来~',
+                  'warn',
+                );
+              }
+            } finally {
+              socialRefillBusyRef.current = false;
+            }
+          }}
+          onOpenSupply={() => setModal('supply')}
+          onOpenPhoto={() => setPhotoOpen(true)}
+          onReplayTutorial={() => {
+            setTutStep(0);
+            setModal('tutorial');
+          }}
+          onTutNext={() => {
+            if (tutStep >= 4) {
+              s.guideSeen = true;
+              persistNow();
+              setModal(null);
+            } else {
+              setTutStep((v) => v + 1);
+            }
+          }}
+          onTutSkip={() => {
             s.guideSeen = true;
             persistNow();
             setModal(null);
-          } else {
-            setTutStep((v) => v + 1);
-          }
-        }}
-        onTutSkip={() => {
-          s.guideSeen = true;
-          persistNow();
-          setModal(null);
-        }}
-      />
+          }}
+        />
+      ) : null}
 
-      {/* P2：3:4 拍立得自由摆拍全屏层 */}
-      <PhotoModeOverlay
-        visible={photoOpen}
-        state={s}
-        renderVersion={renderTick}
-        onUpdatePhoto={(updater) => {
-          updater(stateRef.current);
-          persistNow();
-          forceUiRefresh();
-        }}
-        onOpenRename={() => setModal('rename')}
-        onClose={() => setPhotoOpen(false)}
-      />
+      {/* P2：3:4 拍立得自由摆拍全屏层（按需挂载，打开时注册隐私监听） */}
+      {photoOpen ? (
+        <PhotoModeOverlay
+          visible={photoOpen}
+          state={s}
+          renderVersion={renderTick}
+          onUpdatePhoto={(updater) => {
+            updater(stateRef.current);
+            persistNow();
+            forceUiRefresh();
+          }}
+          onOpenRename={() => setModal('rename')}
+          onClose={() => setPhotoOpen(false)}
+        />
+      ) : null}
 
       {/* 轻量顶部悬浮提示胶囊（替代居中黑色系统 Toast） */}
       <FloatingToast />

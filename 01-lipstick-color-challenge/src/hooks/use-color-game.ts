@@ -82,7 +82,21 @@ interface PendingNextMeta {
 }
 
 export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
-  const engineRef = useRef<ColorChallengeEngine>(new ColorChallengeEngine());
+  const engineRef = useRef<ColorChallengeEngine | null>(null);
+  const profileRef = useRef<PlayerProfile | null>(null);
+  const getEngine = useCallback(() => {
+    if (!engineRef.current) {
+      engineRef.current = new ColorChallengeEngine();
+    }
+    return engineRef.current;
+  }, []);
+  const getProfile = useCallback(() => {
+    if (!profileRef.current) {
+      profileRef.current = createDefaultProfile();
+    }
+    return profileRef.current;
+  }, []);
+
   const audioRef = useRef<MiniappAudioPlayer | null>(null);
   const mountedRef = useRef<boolean>(true);
   const lastTickMsRef = useRef<number>(0);
@@ -93,16 +107,26 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
   const leaderboardReqSeqRef = useRef<number>(0);
   const lastCountdownSecRef = useRef<number>(0);
 
+  // 独立倒计时订阅源（0.1s 精度节流），避免 60fps tick 驱动 1200 行根组件全量重渲染
+  const timeLeftRef = useRef<number>(30.0);
+  const lastPublishedTenthsRef = useRef<number>(300);
+  const timeListenersRef = useRef<Set<(timeLeft: number) => void> | null>(null);
+  const getTimeListeners = useCallback(() => {
+    if (!timeListenersRef.current) {
+      timeListenersRef.current = new Set();
+    }
+    return timeListenersRef.current;
+  }, []);
+
   const nextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingNextRef = useRef<PendingNextMeta | null>(null);
   const deltaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const profileRef = useRef<PlayerProfile>(createDefaultProfile());
 
   const { scheduleNextFrame, cancelScheduledFrame } = useFrameScheduler();
 
-  const [snapshot, setSnapshot] = useState<GameStateSnapshot>(() => engineRef.current.getSnapshot());
-  const [profile, setProfile] = useState<PlayerProfile>(() => profileRef.current);
+  const [snapshot, setSnapshot] = useState<GameStateSnapshot>(() => getEngine().getSnapshot());
+  const [profile, setProfile] = useState<PlayerProfile>(() => getProfile());
   const [selectedFamily, setSelectedFamily] = useState<ShadeFamilyKey>('all');
   const [pendingPk, setPendingPk] = useState<(PkTarget & { seed: number }) | null>(null);
   const [warmupBanner, setWarmupBanner] = useState<WarmupHandoffPayload | null>(null);
@@ -121,13 +145,43 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null);
   const [leaderboardLoading, setLeaderboardLoading] = useState<boolean>(false);
 
+  const publishTimeLeft = useCallback(
+    (nextTimeLeft: number, force = false) => {
+      const clamped = Math.max(0, nextTimeLeft);
+      timeLeftRef.current = clamped;
+      const tenths = Math.round(clamped * 10);
+      if (!force && tenths === lastPublishedTenthsRef.current) {
+        return;
+      }
+      lastPublishedTenthsRef.current = tenths;
+      getTimeListeners().forEach((listener) => {
+        listener(clamped);
+      });
+    },
+    [getTimeListeners],
+  );
+
+  const subscribeTimeLeft = useCallback(
+    (listener: (timeLeft: number) => void) => {
+      const listeners = getTimeListeners();
+      listeners.add(listener);
+      listener(timeLeftRef.current);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    [getTimeListeners],
+  );
+
+  const getTimeLeft = useCallback(() => timeLeftRef.current, []);
+
   const ensureAudio = useCallback(() => {
     if (!audioRef.current) {
       audioRef.current = new MiniappAudioPlayer(audioSources);
-      audioRef.current.setEnabled(profileRef.current.soundEnabled);
+      audioRef.current.setEnabled(getProfile().soundEnabled);
     }
     return audioRef.current;
-  }, [audioSources]);
+  }, [audioSources, getProfile]);
 
   const clearAllTimers = useCallback(() => {
     cancelScheduledFrame();
@@ -146,6 +200,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     }
     audioRef.current?.stopAll();
     setKeepScreenOnSafe(false);
+    lastCountdownSecRef.current = 0;
     setCountdownBig(0);
   }, [cancelScheduledFrame]);
 
@@ -158,11 +213,12 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
   const finalizeRun = useCallback(() => {
     clearAllTimers();
     const dateKey = getBeijingDateKey();
-    const { snapshot: finSnap, report, nextProfile } = engineRef.current.finishRun(profileRef.current, dateKey);
+    const { snapshot: finSnap, report, nextProfile } = getEngine().finishRun(getProfile(), dateKey);
     const runId = finSnap.runId;
     activeRunIdRef.current = runId;
 
     persistProfile(nextProfile);
+    publishTimeLeft(finSnap.timeLeft, true);
     setSnapshot(finSnap);
     setFeedbackBanner(null);
     setAnswerHighlight(null);
@@ -206,7 +262,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
         setAiReviewText(review);
       }
     });
-  }, [clearAllTimers, ensureAudio, persistProfile]);
+  }, [clearAllTimers, ensureAudio, getEngine, getProfile, persistProfile, publishTimeLeft]);
 
   const scheduleNextTransition = useCallback(
     (delayMs: number, shouldFinish: boolean, expectedRunId: number) => {
@@ -229,46 +285,47 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
           finalizeRun();
           return;
         }
-        const { snapshot: advSnap, finished } = engineRef.current.advanceQuestion();
+        const { snapshot: advSnap, finished } = getEngine().advanceQuestion();
         if (finished) {
           finalizeRun();
           return;
         }
         qStartMsRef.current = Date.now();
         lastTickMsRef.current = Date.now();
+        publishTimeLeft(advSnap.timeLeft, true);
         setAnswerHighlight(null);
         setFeedbackBanner(null);
         setFlashKind('none');
         setSnapshot(advSnap);
       }, safeDelay);
     },
-    [finalizeRun],
+    [finalizeRun, getEngine, publishTimeLeft],
   );
 
-  // 实时倒计时帧循环：统一采用 Date.now()，杜绝 rAF 与 Date.now() 时钟源混用
+  // 实时倒计时帧循环：统一采用 Date.now()，通过独立 0.1s 节流订阅源仅更新倒计时叶子组件
   const runTickLoop = useCallback(() => {
     if (!mountedRef.current) return;
     const nowMs = Date.now();
-    const current = engineRef.current.getSnapshot();
+    const engine = getEngine();
+    const current = engine.getSnapshot();
     if (current.screen !== 'PLAYING' && current.screen !== 'FEEDBACK_BRIEF') {
       return;
     }
 
     if (current.screen === 'PLAYING' && !current.locked && !isHiddenRef.current) {
       const dtSec = Math.max(0, (nowMs - lastTickMsRef.current) / 1000);
-      const { snapshot: nextSnap, finished } = engineRef.current.tick(dtSec);
-      setSnapshot(nextSnap);
+      const { snapshot: nextSnap, finished } = engine.tick(dtSec);
+      publishTimeLeft(nextSnap.timeLeft);
 
       const sec = Math.ceil(nextSnap.timeLeft);
-      if (sec >= 1 && sec <= 3) {
-        setCountdownBig(sec);
-        if (sec !== lastCountdownSecRef.current) {
+      const nextBig = sec >= 1 && sec <= 3 ? sec : 0;
+      if (nextBig !== lastCountdownSecRef.current) {
+        lastCountdownSecRef.current = nextBig;
+        setCountdownBig(nextBig);
+        if (nextBig >= 1 && nextBig <= 3) {
           vibrateShortSafe('light');
         }
-      } else if (lastCountdownSecRef.current !== 0) {
-        setCountdownBig(0);
       }
-      lastCountdownSecRef.current = sec >= 1 && sec <= 3 ? sec : 0;
 
       if (finished) {
         finalizeRun();
@@ -278,14 +335,14 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
 
     lastTickMsRef.current = nowMs;
     scheduleNextFrame(runTickLoop);
-  }, [finalizeRun, scheduleNextFrame]);
+  }, [finalizeRun, getEngine, publishTimeLeft, scheduleNextFrame]);
 
   const startGame = useCallback(
     (mode: GameMode, options?: { seed?: number; pkTarget?: PkTarget | null; family?: ShadeFamilyKey }) => {
       clearAllTimers();
       const targetFamily: ShadeFamilyKey =
         mode === 'daily' ? 'all' : options?.family || selectedFamily;
-      const nextSnap = engineRef.current.startRun({
+      const nextSnap = getEngine().startRun({
         mode,
         seed: options?.seed ?? (mode === 'daily' ? getDailySeed() : randomSeed18()),
         pkTarget: options?.pkTarget ?? null,
@@ -298,6 +355,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
       qStartMsRef.current = now;
       lastTickMsRef.current = now;
 
+      publishTimeLeft(nextSnap.timeLeft, true);
       setSnapshot(nextSnap);
       setFeedbackBanner(null);
       setAnswerHighlight(null);
@@ -310,23 +368,26 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
       setKeepScreenOnSafe(true);
       scheduleNextFrame(runTickLoop);
     },
-    [clearAllTimers, ensureAudio, runTickLoop, scheduleNextFrame, selectedFamily],
+    [clearAllTimers, ensureAudio, getEngine, publishTimeLeft, runTickLoop, scheduleNextFrame, selectedFamily],
   );
 
   const handleSelectAnswer = useCallback(
     (pickedIdx: number) => {
-      const before = engineRef.current.getSnapshot();
+      const engine = getEngine();
+      const before = engine.getSnapshot();
       const q = before.currentQ;
       if (!q || before.locked || before.screen !== 'PLAYING') return;
 
+      const curProfile = getProfile();
       const reactionSec = Math.max(0.05, (Date.now() - qStartMsRef.current) / 1000);
-      const { snapshot: nextSnap, outcome } = engineRef.current.submitAnswer(
+      const { snapshot: nextSnap, outcome } = engine.submitAnswer(
         pickedIdx,
         reactionSec,
-        profileRef.current.unlockedShades,
+        curProfile.unlockedShades,
       );
       if (!outcome) return;
 
+      publishTimeLeft(nextSnap.timeLeft, true);
       setSnapshot(nextSnap);
       setFeedbackBanner({ text: outcome.feedbackText, isOk: outcome.isCorrect });
       setFlashKind(outcome.isCorrect ? 'ok' : 'err');
@@ -355,8 +416,8 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
 
         if (outcome.newlyUnlockedShade) {
           const updatedProfile: PlayerProfile = {
-            ...profileRef.current,
-            unlockedShades: [...profileRef.current.unlockedShades, outcome.newlyUnlockedShade.id],
+            ...curProfile,
+            unlockedShades: [...curProfile.unlockedShades, outcome.newlyUnlockedShade.id],
           };
           persistProfile(updatedProfile);
           setNewlyUnlocked(outcome.newlyUnlockedShade);
@@ -372,28 +433,30 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
 
       scheduleNextTransition(outcome.nextDelayMs, outcome.shouldFinish, nextSnap.runId);
     },
-    [ensureAudio, persistProfile, scheduleNextTransition],
+    [ensureAudio, getEngine, getProfile, persistProfile, publishTimeLeft, scheduleNextTransition],
   );
 
   const quitToHome = useCallback(() => {
     activeRunIdRef.current += 1;
     clearAllTimers();
-    const homeSnap = engineRef.current.returnHome();
+    const homeSnap = getEngine().returnHome();
+    publishTimeLeft(homeSnap.timeLeft, true);
     setSnapshot(homeSnap);
     setFeedbackBanner(null);
     setAnswerHighlight(null);
     setFlashKind('none');
-  }, [clearAllTimers]);
+  }, [clearAllTimers, getEngine, publishTimeLeft]);
 
   const toggleSound = useCallback(() => {
-    const nextEnabled = !profileRef.current.soundEnabled;
-    const nextProfile: PlayerProfile = { ...profileRef.current, soundEnabled: nextEnabled };
+    const curProfile = getProfile();
+    const nextEnabled = !curProfile.soundEnabled;
+    const nextProfile: PlayerProfile = { ...curProfile, soundEnabled: nextEnabled };
     persistProfile(nextProfile);
     const audio = ensureAudio();
     audio.setEnabled(nextEnabled);
     if (nextEnabled) audio.play('tap');
     showToastSafe(nextEnabled ? '已开启音效' : '已关闭音效');
-  }, [ensureAudio, persistProfile]);
+  }, [ensureAudio, getProfile, persistProfile]);
 
   const playTapFeedback = useCallback(() => {
     ensureAudio().play('tap');
@@ -413,17 +476,17 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     const reqSeq = leaderboardReqSeqRef.current + 1;
     leaderboardReqSeqRef.current = reqSeq;
     setLeaderboardLoading(true);
-    const data = await fetchLeaderboardFromServer(boardKey, profileRef.current.playerId);
+    const data = await fetchLeaderboardFromServer(boardKey, getProfile().playerId);
     if (!mountedRef.current || leaderboardReqSeqRef.current !== reqSeq) return;
     setLeaderboardLoading(false);
     setLeaderboard(data);
-  }, []);
+  }, [getProfile]);
 
   useLoad((query?: Record<string, string>) => {
     enableShareMenuSafe();
     const saved = readStorageJson<Partial<PlayerProfile>>(PROFILE_STORAGE_KEY);
     if (saved) {
-      const merged = mergeSavedProfile(profileRef.current, saved);
+      const merged = mergeSavedProfile(getProfile(), saved);
       profileRef.current = merged;
       setProfile(merged);
       audioRef.current?.setEnabled(merged.soundEnabled);
@@ -510,7 +573,7 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
       qStartMsRef.current += hiddenDelta;
     }
 
-    const cur = engineRef.current.getSnapshot();
+    const cur = getEngine().getSnapshot();
     if (cur.screen === 'PLAYING' || cur.screen === 'FEEDBACK_BRIEF') {
       lastTickMsRef.current = now;
       setKeepScreenOnSafe(true);
@@ -559,6 +622,8 @@ export function useColorGame(audioSources: Partial<Record<SfxKey, string>>) {
     leaderboard,
     leaderboardLoading,
     totalShadesCount: LIPSTICK_SHADES.length,
+    subscribeTimeLeft,
+    getTimeLeft,
     startGame,
     handleSelectAnswer,
     quitToHome,

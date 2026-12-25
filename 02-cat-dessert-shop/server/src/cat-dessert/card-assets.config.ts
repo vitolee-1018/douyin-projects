@@ -10,7 +10,7 @@ export const CARD_CAT_URLS: Record<number, string> = {
 export const CARD_ITEM_URLS: Record<string, string> = {
   A1: 'https://lf-aihub.douyinpic.com/obj/developer/card_7716493956443343651_ext/9b8a7f869ecf.png',
   A2: 'https://lf-aihub.douyinpic.com/obj/developer/card_7716493956443343651_ext/c0d7460066c3.png',
-  A3: 'https://lf-aihub.douyinvod.com/obj/developer/card_7716493956443343651_ext/038b70f917a5.png',
+  A3: 'https://lf-aihub.douyinpic.com/obj/developer/card_7716493956443343651_ext/1e864b2c7a55.png',
   B1: 'https://lf-aihub.douyinpic.com/obj/developer/card_7716493956443343651_ext/8b4066b646fd.png',
   B2: 'https://lf-aihub.douyinpic.com/obj/developer/card_7716493956443343651_ext/9c9bbcd9e07e.png',
   B3: 'https://lf-aihub.douyinpic.com/obj/developer/card_7716493956443343651_ext/c4ff092e0874.png',

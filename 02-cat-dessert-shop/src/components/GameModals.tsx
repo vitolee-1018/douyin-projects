@@ -3,27 +3,9 @@
  * 覆盖：店铺 5 区域翻新 / 6 只猫咪与入店剧情 / 20 款甜品图鉴 / 备餐冰箱与奶瓶杂货 /
  * 定时三餐补给 / 15 项成就与头衔 / 每日同题品鉴单 / 开放域排行榜 / 高阶出售确认 / 自定义店名 / 5 步新手引导
  */
-import { useEffect, useState } from 'react';
-import { ScrollView, Text, View } from '@tarojs/components';
-import { Button } from '@open-dy/vibecoding-sdk-taro/ui/button';
-import { Input } from '@open-dy/vibecoding-sdk-taro/ui/input';
-import {
-  Award,
-  BookOpen,
-  Calendar,
-  Cat,
-  Clock,
-  Coins,
-  Gift,
-  Heart,
-  Package,
-  Sparkles,
-  Star,
-  Store,
-  Trophy,
-  X,
-  Zap,
-} from '@open-dy/lucide-taro';
+import { memo, useEffect, useState } from 'react';
+import { Input, ScrollView, Text, View } from '@tarojs/components';
+import { BakeryButton, BakeryIcon } from '@/components/BakeryUi';
 import {
   AREAS,
   CATS,
@@ -126,7 +108,7 @@ function formatRemainMin(ms: number): string {
   return `${min}分钟`;
 }
 
-export function GameModals(props: GameModalsProps) {
+export const GameModals = memo(function GameModals(props: GameModalsProps) {
   const {
     modal,
     state,
@@ -144,6 +126,7 @@ export function GameModals(props: GameModalsProps) {
   const [nameDraft, setNameDraft] = useState(state.shopName);
   const [nameSaving, setNameSaving] = useState(false);
   const [nameError, setNameError] = useState('');
+  const [localNowMs, setLocalNowMs] = useState(() => Math.max(nowMs, Date.now()));
 
   useEffect(() => {
     if (modal === 'rename') {
@@ -153,7 +136,20 @@ export function GameModals(props: GameModalsProps) {
     }
   }, [modal, state.shopName]);
 
+  // 仅当猫咪冷却/补给倒计时弹窗打开时本地 1s 刷新，避免根组件每秒重渲染
+  useEffect(() => {
+    if (modal !== 'cats' && modal !== 'supply') return;
+    setLocalNowMs(Date.now());
+    const timer = setInterval(() => {
+      setLocalNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [modal]);
+
   if (!modal) return null;
+
+  const effectiveNowMs =
+    modal === 'cats' || modal === 'supply' ? Math.max(nowMs, localNowMs) : nowMs;
 
   // 新手引导弹窗（居中卡片）
   if (modal === 'tutorial') {
@@ -169,7 +165,7 @@ export function GameModals(props: GameModalsProps) {
               </Text>
             </View>
             <View className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F3E6D3]" onClick={props.onTutSkip}>
-              <X size={15} color="#5B3E31" strokeWidth={2.2} />
+              <BakeryIcon name="x" size={15} color="#5B3E31" />
             </View>
           </View>
           <Text className="mb-2 block text-base font-bold text-[#5B3E31]">{step.title}</Text>
@@ -187,19 +183,19 @@ export function GameModals(props: GameModalsProps) {
             ))}
           </View>
           <View className="flex flex-row gap-3">
-            <Button
+            <BakeryButton
               variant="outline"
               className="flex-1 rounded-xl border-[#D5BC9D] bg-[#FFFBF4] text-[#5B3E31]"
               onClick={props.onTutSkip}
             >
               跳过
-            </Button>
-            <Button
+            </BakeryButton>
+            <BakeryButton
               className="flex-1 rounded-xl bg-[#E89B4C] text-white"
               onClick={props.onTutNext}
             >
               {isLast ? '开始营业' : '下一步'}
-            </Button>
+            </BakeryButton>
           </View>
         </View>
       </View>
@@ -230,7 +226,7 @@ export function GameModals(props: GameModalsProps) {
               总装潢进度 {prog}/10（满级解锁第 20 枚庆典蛋糕）
             </Text>
             <View className="flex flex-row items-center gap-1">
-              <Star size={14} color="#E89B4C" strokeWidth={2.2} />
+              <BakeryIcon name="star" size={14} color="#E89B4C" />
               <Text className="text-sm font-bold text-[#C76E24]">{state.star}</Text>
             </View>
           </View>
@@ -247,7 +243,7 @@ export function GameModals(props: GameModalsProps) {
                 <View className="flex flex-row items-center justify-between">
                   <View className="flex flex-row items-center gap-2">
                     <View className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#FFF1D6]">
-                      <Store size={15} color="#C76E24" strokeWidth={2} />
+                      <BakeryIcon name="store" size={15} color="#C76E24" />
                     </View>
                     <Text className="text-sm font-bold text-[#5B3E31]">{area.name}</Text>
                   </View>
@@ -269,7 +265,7 @@ export function GameModals(props: GameModalsProps) {
                       <Text className="text-xs font-bold text-[#3D7A5A]">已完成</Text>
                     </View>
                   ) : (
-                    <Button
+                    <BakeryButton
                       size="sm"
                       className={
                         affordable
@@ -279,7 +275,7 @@ export function GameModals(props: GameModalsProps) {
                       onClick={() => props.onRenovate(area.index)}
                     >
                       ★{nextTier.cost} 翻新
-                    </Button>
+                    </BakeryButton>
                   )}
                 </View>
               </View>
@@ -295,7 +291,7 @@ export function GameModals(props: GameModalsProps) {
           {CATS.map((cat) => {
             const unlocked = state.cats.unlocked.includes(cat.id);
             const cdUntil = state.cats.petCd[String(cat.id)] || 0;
-            const canPet = unlocked && nowMs >= cdUntil;
+            const canPet = unlocked && effectiveNowMs >= cdUntil;
             return (
               <View
                 key={cat.id}
@@ -306,7 +302,7 @@ export function GameModals(props: GameModalsProps) {
                     className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-[#5B3E31]"
                     style={{ backgroundColor: unlocked ? cat.bodyColor : '#E5DDD5' }}
                   >
-                    <Cat size={20} color="#5B3E31" strokeWidth={2} />
+                    <BakeryIcon name="cat" size={20} color="#5B3E31" />
                   </View>
                   <View className="flex flex-1 flex-col">
                     <Text className="text-sm font-bold text-[#5B3E31]">
@@ -319,7 +315,7 @@ export function GameModals(props: GameModalsProps) {
                   </View>
                 </View>
                 {unlocked ? (
-                  <Button
+                  <BakeryButton
                     size="sm"
                     className={
                       canPet
@@ -328,8 +324,8 @@ export function GameModals(props: GameModalsProps) {
                     }
                     onClick={() => props.onPetCat(cat.id)}
                   >
-                    {canPet ? '摸摸 +5⚡' : formatRemainMin(cdUntil - nowMs)}
-                  </Button>
+                    {canPet ? '摸摸 +5⚡' : formatRemainMin(cdUntil - effectiveNowMs)}
+                  </BakeryButton>
                 ) : (
                   <View className="shrink-0 rounded-lg bg-[#EFE7DD] px-2.5 py-1">
                     <Text className="text-xs font-semibold text-[#9C7A65]">待收留</Text>
@@ -350,7 +346,7 @@ export function GameModals(props: GameModalsProps) {
               className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[#5B3E31]"
               style={{ backgroundColor: storyCat.bodyColor }}
             >
-              <Heart size={22} color="#F07C8C" strokeWidth={2.2} />
+              <BakeryIcon name="heart" size={22} color="#F07C8C" />
             </View>
             <View className="flex flex-col">
               <Text className="text-base font-bold text-[#5B3E31]">{storyCat.name}</Text>
@@ -365,7 +361,7 @@ export function GameModals(props: GameModalsProps) {
             ))}
           </View>
           <View className="flex flex-row gap-3">
-            <Button
+            <BakeryButton
               variant="outline"
               className="flex-1 rounded-xl border-[#E89B4C] bg-[#FFFBF4] text-[#C76E24]"
               onClick={() => {
@@ -374,10 +370,10 @@ export function GameModals(props: GameModalsProps) {
               }}
             >
               合影晒小店
-            </Button>
-            <Button className="flex-1 rounded-xl bg-[#E89B4C] text-white" onClick={onClose}>
+            </BakeryButton>
+            <BakeryButton className="flex-1 rounded-xl bg-[#E89B4C] text-white" onClick={onClose}>
               欢迎入店
-            </Button>
+            </BakeryButton>
           </View>
         </View>
       );
@@ -423,13 +419,13 @@ export function GameModals(props: GameModalsProps) {
                           {unlocked ? def.name : '未解锁'}
                         </Text>
                         {unlocked && !claimed ? (
-                          <Button
+                          <BakeryButton
                             size="sm"
                             className="mt-1.5 h-6 rounded-md bg-[#F07C8C] px-2 text-xs text-white"
                             onClick={() => props.onClaimDex(id)}
                           >
                             领★{rew.star}
-                          </Button>
+                          </BakeryButton>
                         ) : (
                           <Text className="mt-1 text-xs text-[#9C7A65]">
                             {unlocked ? '已收录' : '合成解锁'}
@@ -459,7 +455,7 @@ export function GameModals(props: GameModalsProps) {
                 今日已购 {state.milkBuysToday}/5 次 · 可合并升级满格奶桶 (+35⚡)
               </Text>
             </View>
-            <Button
+            <BakeryButton
               size="sm"
               className={
                 canBuyMilk
@@ -469,7 +465,7 @@ export function GameModals(props: GameModalsProps) {
               onClick={props.onBuyMilk}
             >
               {state.milkBuysToday >= 5 ? '明日再来' : `${milkPrice}币兑换`}
-            </Button>
+            </BakeryButton>
           </View>
 
           <Text className="text-xs text-[#9C7A65]">
@@ -478,7 +474,7 @@ export function GameModals(props: GameModalsProps) {
 
           {state.fridge.length === 0 ? (
             <View className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#D8C5AF] bg-[#FFFBF4] py-8">
-              <Package size={24} color="#B89B82" strokeWidth={1.8} />
+              <BakeryIcon name="package" size={24} color="#B89B82" />
               <Text className="mt-2 text-xs text-[#9C7A65]">冰箱空空的，棋盘空间紧张时可以存进来哦~</Text>
             </View>
           ) : (
@@ -494,13 +490,13 @@ export function GameModals(props: GameModalsProps) {
                       <Text className="text-xs font-bold text-[#5B3E31]">{def?.name || id}</Text>
                       <Text className="text-xs text-[#9C7A65]">Lv.{def?.level || 1}</Text>
                     </View>
-                    <Button
+                    <BakeryButton
                       size="sm"
                       className="rounded-lg bg-[#7CB798] px-2.5 text-xs font-bold text-white"
                       onClick={() => props.onTakeFridge(idx)}
                     >
                       取出
-                    </Button>
+                    </BakeryButton>
                   </View>
                 );
               })}
@@ -511,21 +507,21 @@ export function GameModals(props: GameModalsProps) {
     }
 
     if (modal === 'supply') {
-      const meals = getMealStatus(state, nowMs);
-      const timedReady = nowMs >= (state.supplyNextAt || 0);
+      const meals = getMealStatus(state, effectiveNowMs);
+      const timedReady = effectiveNowMs >= (state.supplyNextAt || 0);
       return (
         <View className="flex flex-col gap-3 pb-4">
           <View className="flex flex-row items-center justify-between rounded-xl border border-[#E89B4C] bg-[#FFF5E2] p-3">
             <View className="flex flex-row items-center gap-2.5">
               <View className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFE7BD]">
-                <Gift size={18} color="#C76E24" strokeWidth={2} />
+                <BakeryIcon name="gift" size={18} color="#C76E24" />
               </View>
               <View className="flex flex-col">
                 <Text className="text-sm font-bold text-[#5B3E31]">30 分钟循环体力盒</Text>
                 <Text className="text-xs text-[#9C7A65]">免费领取 +8⚡，定时回店续航</Text>
               </View>
             </View>
-            <Button
+            <BakeryButton
               size="sm"
               className={
                 timedReady
@@ -534,8 +530,8 @@ export function GameModals(props: GameModalsProps) {
               }
               onClick={props.onClaimTimedSupply}
             >
-              {timedReady ? '领取 +8⚡' : formatRemainMin((state.supplyNextAt || 0) - nowMs)}
-            </Button>
+              {timedReady ? '领取 +8⚡' : formatRemainMin((state.supplyNextAt || 0) - effectiveNowMs)}
+            </BakeryButton>
           </View>
 
           {meals.map((m) => (
@@ -545,14 +541,14 @@ export function GameModals(props: GameModalsProps) {
             >
               <View className="flex flex-row items-center gap-2.5">
                 <View className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F6EE]">
-                  <Clock size={18} color="#4A8B6B" strokeWidth={2} />
+                  <BakeryIcon name="clock" size={18} color="#4A8B6B" />
                 </View>
                 <View className="flex flex-col">
                   <Text className="text-sm font-bold text-[#5B3E31]">{m.name}</Text>
                   <Text className="text-xs text-[#9C7A65]">{m.desc}</Text>
                 </View>
               </View>
-              <Button
+              <BakeryButton
                 size="sm"
                 className={
                   m.canClaim
@@ -562,7 +558,7 @@ export function GameModals(props: GameModalsProps) {
                 onClick={() => props.onClaimMeal(m.id)}
               >
                 {m.claimed ? '已领取' : m.active ? '领取' : '未到点'}
-              </Button>
+              </BakeryButton>
             </View>
           ))}
         </View>
@@ -576,17 +572,17 @@ export function GameModals(props: GameModalsProps) {
         <View className="flex flex-col gap-3 pb-4">
           <View className="flex flex-row items-center justify-between rounded-xl bg-[#FFF3DE] p-3">
             <View className="flex flex-row items-center gap-2">
-              <Award size={18} color="#C76E24" strokeWidth={2.2} />
+              <BakeryIcon name="award" size={18} color="#C76E24" />
               <Text className="text-sm font-bold text-[#5B3E31]">当前头衔：{shopTitle}</Text>
             </View>
-            <Button
+            <BakeryButton
               size="sm"
               variant="outline"
               className="rounded-lg border-[#D5BC9D] bg-[#FFFBF4] px-2.5 text-xs text-[#5B3E31]"
               onClick={props.onReplayTutorial}
             >
               玩法指南
-            </Button>
+            </BakeryButton>
           </View>
 
           {list.map((a) => (
@@ -604,7 +600,7 @@ export function GameModals(props: GameModalsProps) {
                   {a.energy > 0 ? ` · +${a.energy}⚡` : ''} · +{a.coin}币
                 </Text>
               </View>
-              <Button
+              <BakeryButton
                 size="sm"
                 className={
                   a.ready
@@ -614,7 +610,7 @@ export function GameModals(props: GameModalsProps) {
                 onClick={() => props.onClaimAch(a.id)}
               >
                 {a.claimed ? '已领' : a.ready ? '领奖' : '进行中'}
-              </Button>
+              </BakeryButton>
             </View>
           ))}
         </View>
@@ -628,7 +624,7 @@ export function GameModals(props: GameModalsProps) {
           <View className="rounded-xl bg-[#FFF3DE] p-3">
             <View className="flex flex-row items-center justify-between">
               <View className="flex flex-row items-center gap-1.5">
-                <Calendar size={15} color="#C76E24" strokeWidth={2.2} />
+                <BakeryIcon name="calendar" size={15} color="#C76E24" />
                 <Text className="text-sm font-bold text-[#5B3E31]">{menu.stampLabel}</Text>
               </View>
               <Text className="text-xs font-bold text-[#C76E24]">
@@ -660,15 +656,15 @@ export function GameModals(props: GameModalsProps) {
                     <Text className="text-xs font-bold text-[#3D7A5A]">已交付</Text>
                   </View>
                 ) : readyOnBoard ? (
-                  <Button
+                  <BakeryButton
                     size="sm"
                     className="rounded-lg bg-[#7CB798] px-3 text-xs font-bold text-white"
                     onClick={() => props.onDeliverDaily(idx)}
                   >
                     交付
-                  </Button>
+                  </BakeryButton>
                 ) : (
-                  <Button
+                  <BakeryButton
                     size="sm"
                     variant="outline"
                     className="rounded-lg border-[#D5BC9D] bg-[#FFFBF4] px-3 text-xs text-[#5B3E31]"
@@ -678,7 +674,7 @@ export function GameModals(props: GameModalsProps) {
                     }}
                   >
                     看合成路线
-                  </Button>
+                  </BakeryButton>
                 )}
               </View>
             );
@@ -689,7 +685,7 @@ export function GameModals(props: GameModalsProps) {
               <Text className="text-sm font-bold text-[#2F5C45]">
                 今日品鉴已完成！效率得分 {state.daily.score} 分
               </Text>
-              <Button
+              <BakeryButton
                 size="sm"
                 className="rounded-lg bg-[#E89B4C] px-4 text-xs font-bold text-white"
                 onClick={() => {
@@ -698,7 +694,7 @@ export function GameModals(props: GameModalsProps) {
                 }}
               >
                 带金牌印章去拍立得打卡
-              </Button>
+              </BakeryButton>
             </View>
           ) : null}
         </View>
@@ -706,10 +702,16 @@ export function GameModals(props: GameModalsProps) {
     }
 
     if (modal === 'rank') {
+      const rankLabel =
+        !rankLoading && rankData
+          ? rankData.myRank != null
+            ? `第 ${rankData.myRank} 名 · `
+            : '未上榜 · '
+          : '';
       return (
         <View className="flex flex-col gap-3 pb-4">
           <View className="flex flex-row gap-2">
-            <Button
+            <BakeryButton
               size="sm"
               className={
                 rankTab === 1
@@ -719,8 +721,8 @@ export function GameModals(props: GameModalsProps) {
               onClick={() => props.onSwitchRankTab(1)}
             >
               装潢总星榜
-            </Button>
-            <Button
+            </BakeryButton>
+            <BakeryButton
               size="sm"
               className={
                 rankTab === 2
@@ -730,15 +732,15 @@ export function GameModals(props: GameModalsProps) {
               onClick={() => props.onSwitchRankTab(2)}
             >
               今日品鉴速通榜
-            </Button>
+            </BakeryButton>
           </View>
 
           <View className="rounded-xl bg-[#FFF3DE] px-3 py-2">
             <Text className="text-xs font-semibold text-[#8F4F1C]">
               {rankTab === 1
-                ? `我的小店：★${state.starSum} · ${state.cats.unlocked.length}/6 猫猫 · ${state.dex.length}/20 图鉴`
+                ? `我的小店：${rankLabel}★${rankData?.myScore ?? state.starSum} · ${state.cats.unlocked.length}/6 猫猫 · ${state.dex.length}/20 图鉴`
                 : state.daily.done
-                  ? `我的今日品鉴成绩：${state.daily.score} 分`
+                  ? `我的今日品鉴：${rankLabel}${rankData?.myScore ?? state.daily.score} 分`
                   : '完成「今日品鉴」3 道甜品即可登上今日速通榜！'}
             </Text>
           </View>
@@ -750,13 +752,13 @@ export function GameModals(props: GameModalsProps) {
           ) : rankError ? (
             <View className="flex flex-col items-center gap-2.5 py-6">
               <Text className="text-xs text-[#8B3345]">{rankError}</Text>
-              <Button
+              <BakeryButton
                 size="sm"
                 className="rounded-xl bg-[#E89B4C] px-4 text-xs font-bold text-white"
                 onClick={() => props.onRetryRank?.()}
               >
                 重新加载
-              </Button>
+              </BakeryButton>
             </View>
           ) : !rankData || rankData.list.length === 0 ? (
             <View className="py-6 text-center">
@@ -806,15 +808,15 @@ export function GameModals(props: GameModalsProps) {
             确定出售高阶甜品「{def?.name || '甜品'}」（Lv.{def?.level || 4}）换取 {def?.sellCoin || 0} 金币吗？出售后 3 秒内可撤销。
           </Text>
           <View className="flex flex-row gap-3">
-            <Button variant="outline" className="flex-1 rounded-xl border-[#D5BC9D]" onClick={onClose}>
+            <BakeryButton variant="outline" className="flex-1 rounded-xl border-[#D5BC9D]" onClick={onClose}>
               再留着
-            </Button>
-            <Button
+            </BakeryButton>
+            <BakeryButton
               className="flex-1 rounded-xl bg-[#F07C8C] text-white"
               onClick={() => props.onConfirmSell(confirmSellIdx)}
             >
               确认出售
-            </Button>
+            </BakeryButton>
           </View>
         </View>
       );
@@ -872,7 +874,7 @@ export function GameModals(props: GameModalsProps) {
             </Text>
           )}
           <View className="flex flex-row gap-3 pt-1">
-            <Button
+            <BakeryButton
               variant="outline"
               disabled={nameSaving}
               className="flex-1 rounded-xl border-[#D5BC9D]"
@@ -881,14 +883,14 @@ export function GameModals(props: GameModalsProps) {
               }}
             >
               取消
-            </Button>
-            <Button
+            </BakeryButton>
+            <BakeryButton
               disabled={nameSaving}
               className="flex-1 rounded-xl bg-[#E89B4C] text-white"
               onClick={() => void handleSubmitName()}
             >
               {nameSaving ? '安全检测中...' : '保存店名'}
-            </Button>
+            </BakeryButton>
           </View>
         </View>
       );
@@ -898,7 +900,7 @@ export function GameModals(props: GameModalsProps) {
   };
 
   if (modal === 'noEnergy') {
-    const social = getSocialRefillStatus(state, nowMs);
+    const social = getSocialRefillStatus(state, effectiveNowMs);
     return (
       <View className="fixed inset-0 z-[60] flex flex-col justify-center bg-black/50 px-5" onClick={onClose}>
         <View
@@ -908,7 +910,7 @@ export function GameModals(props: GameModalsProps) {
           <View className="mb-2 flex flex-row items-center justify-between">
             <View className="flex flex-row items-center gap-2">
               <View className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFF1D6]">
-                <Zap size={17} color="#E89B4C" strokeWidth={2.4} />
+                <BakeryIcon name="zap" size={17} color="#E89B4C" />
               </View>
               <View className="flex flex-col">
                 <Text className="text-base font-bold text-[#5B3E31]">
@@ -925,7 +927,7 @@ export function GameModals(props: GameModalsProps) {
               className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3E6D3]"
               onClick={onClose}
             >
-              <X size={16} color="#5B3E31" strokeWidth={2.2} />
+              <BakeryIcon name="x" size={16} color="#5B3E31" />
             </View>
           </View>
 
@@ -934,7 +936,7 @@ export function GameModals(props: GameModalsProps) {
             <View className="flex flex-row items-center justify-between gap-2 rounded-xl border border-[#E89B4C] bg-[#FFF8EB] p-3">
               <View className="flex min-w-0 flex-1 flex-row items-center gap-2.5">
                 <View className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FFE8EE]">
-                  <Heart size={18} color="#EB5E74" strokeWidth={2.2} />
+                  <BakeryIcon name="heart" size={18} color="#EB5E74" />
                 </View>
                 <View className="flex min-w-0 flex-1 flex-col">
                   <Text className="text-sm font-bold text-[#5B3E31]">关注作者 · 立即加满</Text>
@@ -945,7 +947,7 @@ export function GameModals(props: GameModalsProps) {
                   </Text>
                 </View>
               </View>
-              <Button
+              <BakeryButton
                 size="sm"
                 className={
                   social.followAvailable
@@ -959,14 +961,14 @@ export function GameModals(props: GameModalsProps) {
                 }}
               >
                 {social.followAvailable ? '关注加满' : '已领完'}
-              </Button>
+              </BakeryButton>
             </View>
 
             {/* 引导 2：分享好友加满体力 */}
             <View className="flex flex-row items-center justify-between gap-2 rounded-xl border border-[#7CB798] bg-[#EEF9F2] p-3">
               <View className="flex min-w-0 flex-1 flex-row items-center gap-2.5">
                 <View className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#D7EFE1]">
-                  <Gift size={18} color="#3B7D5D" strokeWidth={2.2} />
+                  <BakeryIcon name="gift" size={18} color="#3B7D5D" />
                 </View>
                 <View className="flex min-w-0 flex-1 flex-col">
                   <Text className="text-sm font-bold text-[#2F5C45]">分享好友 · 立即加满</Text>
@@ -976,22 +978,22 @@ export function GameModals(props: GameModalsProps) {
                 </View>
               </View>
               {social.shareRemainingToday > 0 ? (
-                <Button
+                <BakeryButton
                   size="sm"
                   openType="share"
                   className="shrink-0 whitespace-nowrap rounded-lg bg-[#68AF8D] px-3 text-xs font-bold text-white"
                   onClick={() => props.onSocialRefill('share')}
                 >
                   分享加满
-                </Button>
+                </BakeryButton>
               ) : (
-                <Button
+                <BakeryButton
                   size="sm"
                   className="shrink-0 whitespace-nowrap rounded-lg bg-[#E5D8C7] px-3 text-xs font-semibold text-[#9C7A65]"
                   onClick={onClose}
                 >
                   明日再来
-                </Button>
+                </BakeryButton>
               )}
             </View>
           </View>
@@ -1031,7 +1033,7 @@ export function GameModals(props: GameModalsProps) {
               className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3E6D3]"
               onClick={handleCloseRenameSafe}
             >
-              <X size={16} color="#5B3E31" strokeWidth={2.2} />
+              <BakeryIcon name="x" size={16} color="#5B3E31" />
             </View>
           </View>
           {renderBody()}
@@ -1048,21 +1050,21 @@ export function GameModals(props: GameModalsProps) {
       >
         <View className="mb-3 flex flex-row items-center justify-between">
           <View className="flex flex-row items-center gap-2">
-            {modal === 'renovate' ? <Store size={18} color="#C76E24" /> : null}
-            {modal === 'cats' || modal === 'catStory' ? <Cat size={18} color="#F07C8C" /> : null}
-            {modal === 'dex' ? <BookOpen size={18} color="#C76E24" /> : null}
-            {modal === 'rank' ? <Trophy size={18} color="#E89B4C" /> : null}
-            {modal === 'supply' ? <Zap size={18} color="#E89B4C" /> : null}
-            {modal === 'ach' ? <Award size={18} color="#C76E24" /> : null}
-            {modal === 'fridge' ? <Coins size={18} color="#E89B4C" /> : null}
-            {modal === 'daily' ? <Sparkles size={18} color="#E89B4C" /> : null}
+            {modal === 'renovate' ? <BakeryIcon name="store" size={18} color="#C76E24" /> : null}
+            {modal === 'cats' || modal === 'catStory' ? <BakeryIcon name="cat" size={18} color="#F07C8C" /> : null}
+            {modal === 'dex' ? <BakeryIcon name="bookOpen" size={18} color="#C76E24" /> : null}
+            {modal === 'rank' ? <BakeryIcon name="trophy" size={18} color="#E89B4C" /> : null}
+            {modal === 'supply' ? <BakeryIcon name="zap" size={18} color="#E89B4C" /> : null}
+            {modal === 'ach' ? <BakeryIcon name="award" size={18} color="#C76E24" /> : null}
+            {modal === 'fridge' ? <BakeryIcon name="coins" size={18} color="#E89B4C" /> : null}
+            {modal === 'daily' ? <BakeryIcon name="sparkles" size={18} color="#E89B4C" /> : null}
             <Text className="text-base font-bold text-[#5B3E31]">{title}</Text>
           </View>
           <View
             className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3E6D3]"
             onClick={onClose}
           >
-            <X size={16} color="#5B3E31" strokeWidth={2.2} />
+            <BakeryIcon name="x" size={16} color="#5B3E31" />
           </View>
         </View>
 
@@ -1072,4 +1074,4 @@ export function GameModals(props: GameModalsProps) {
       </View>
     </View>
   );
-}
+});

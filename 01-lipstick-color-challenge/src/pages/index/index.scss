@@ -189,11 +189,6 @@
   box-shadow: 0 0 0 2px #fffbeb, 0 0 0 3.5px #292524, 0 4px 10px rgba(28, 25, 23, 0.16);
 }
 
-.cc-shade-title-enter {
-  display: inline-block;
-  animation: cc-shade-title-enter 240ms ease-out forwards;
-}
-
 .cc-family-chip {
   transition:
     transform 130ms ease-out,
@@ -447,17 +442,6 @@
   0% {
     opacity: 0;
     transform: translateY(10px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes cc-shade-title-enter {
-  0% {
-    opacity: 0;
-    transform: translateY(3px);
   }
   100% {
     opacity: 1;

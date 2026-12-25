@@ -227,26 +227,32 @@ function isRealisticLipstickLab(lab: LabColor, rgb: RgbColor): boolean {
   return lab.L >= 20 && lab.L <= 82 && lab.a >= 10 && lab.a <= 76 && lab.b >= -16 && lab.b <= 48;
 }
 
-// 性能规则（R-11）：惰性预计算 100 款唇色 Lab 坐标与 100×100 色差矩阵，不阻塞首屏 FMP
+// 性能规则（R-11）：惰性预计算 100 款唇色 Lab 坐标，100×100 色差矩阵改为按需单行缓存，避免冷启动一次性算满 10,000 格
 let cachedShadeLabs: LabColor[] | null = null;
-let cachedDeMatrix: number[][] | null = null;
+let cachedDeRows: Array<Float64Array | null> | null = null;
 
-function ensureShadeTables(): { labs: LabColor[]; matrix: number[][] } {
-  if (cachedShadeLabs && cachedDeMatrix) {
-    return { labs: cachedShadeLabs, matrix: cachedDeMatrix };
+function ensureShadeLabs(): LabColor[] {
+  if (!cachedShadeLabs) {
+    cachedShadeLabs = LIPSTICK_SHADES.map((s) => hexToLab(s.hex));
   }
-  const labs: LabColor[] = LIPSTICK_SHADES.map((s) => hexToLab(s.hex));
-  const matrix: number[][] = [];
-  for (let ri = 0; ri < labs.length; ri += 1) {
-    const row: number[] = [];
-    for (let ci = 0; ci < labs.length; ci += 1) {
-      row.push(ri === ci ? 0 : deltaE2000(labs[ri], labs[ci]));
-    }
-    matrix.push(row);
+  return cachedShadeLabs;
+}
+
+function getShadeDeRow(idx: number): Float64Array {
+  const labs = ensureShadeLabs();
+  if (!cachedDeRows || cachedDeRows.length !== labs.length) {
+    cachedDeRows = new Array<Float64Array | null>(labs.length).fill(null);
   }
-  cachedShadeLabs = labs;
-  cachedDeMatrix = matrix;
-  return { labs, matrix };
+  const cached = cachedDeRows[idx];
+  if (cached) return cached;
+
+  const row = new Float64Array(labs.length);
+  const baseLab = labs[idx];
+  for (let ci = 0; ci < labs.length; ci += 1) {
+    row[ci] = idx === ci ? 0 : deltaE2000(baseLab, labs[ci]);
+  }
+  cachedDeRows[idx] = row;
+  return row;
 }
 
 interface LabDirection {
@@ -326,7 +332,7 @@ export interface QuestionScheduler {
 }
 
 export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey): QuestionScheduler {
-  const { labs: shadeLabs, matrix: shadeDeMatrix } = ensureShadeTables();
+  const shadeLabs = ensureShadeLabs();
   const rng = createMulberry32(seed);
   let bag: Array<'A' | 'B'> = [];
   const recentTypes: Array<'A' | 'B'> = [];
@@ -386,6 +392,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
 
     const target = LIPSTICK_SHADES[idx];
     const targetLab = shadeLabs[idx];
+    const deRow = getShadeDeRow(idx);
 
     const isSingleFamily = !!(familyKey && familyKey !== 'all');
     // 优化难度梯度：热身期也保持同色域相近色差，避免跨色域突兀送分题
@@ -408,7 +415,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       for (let s = 0; s < poolIndices.length; s += 1) {
         const sId = poolIndices[s];
         if (sId === idx) continue;
-        const sDe = shadeDeMatrix[idx][sId];
+        const sDe = deRow[sId];
         if (sDe >= Math.max(2.4, minDe * 0.7) && sDe <= maxDe) {
           candidates.push({
             shade: LIPSTICK_SHADES[sId],
@@ -421,7 +428,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
     } else {
       for (let i = 0; i < LIPSTICK_SHADES.length; i += 1) {
         if (i === idx) continue;
-        const de = shadeDeMatrix[idx][i];
+        const de = deRow[i];
         if (de >= minDe && de <= maxDe) {
           candidates.push({
             shade: LIPSTICK_SHADES[i],
@@ -517,8 +524,8 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
         fallback.push({
           idx: fi,
           shade: LIPSTICK_SHADES[fi],
-          de: shadeDeMatrix[idx][fi],
-          dist: Math.abs(shadeDeMatrix[idx][fi] - (minDe + maxDe) / 2),
+          de: deRow[fi],
+          dist: Math.abs(deRow[fi] - (minDe + maxDe) / 2),
           sameFam: isSingleFamily && LIPSTICK_SHADES[fi].family === target.family ? 0 : 1,
         });
       }
@@ -615,11 +622,12 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       targetDe,
     );
     if (!oddResult || oddResult.hex === baseHex) {
+      const deRow = getShadeDeRow(sIdx);
       let bestIdx = (sIdx + 1) % LIPSTICK_SHADES.length;
       let bestDiff = 999;
       for (let k = 0; k < LIPSTICK_SHADES.length; k += 1) {
         if (k === sIdx) continue;
-        const d = Math.abs(shadeDeMatrix[sIdx][k] - targetDe);
+        const d = Math.abs(deRow[k] - targetDe);
         if (d < bestDiff) {
           bestDiff = d;
           bestIdx = k;
@@ -627,7 +635,7 @@ export function createQuestionScheduler(seed: number, familyKey?: ShadeFamilyKey
       }
       oddResult = {
         hex: LIPSTICK_SHADES[bestIdx].hex,
-        realDe: shadeDeMatrix[sIdx][bestIdx],
+        realDe: deRow[bestIdx],
       };
     }
 
